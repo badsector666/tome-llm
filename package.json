@@ -15,7 +15,9 @@
     "prepublishOnly": "bun run build",
     "check-loc": "bun scripts/check-loc.js",
     "test": "bun test",
+    "test:fast": "TOME_FAST=1 bun test",
     "check": "bun scripts/check-loc.js && bun test",
+    "check:fast": "bun scripts/check-loc.js && TOME_FAST=1 bun test",
     "bench": "bun bench/run.ts",
     "bench:list": "bun bench/run.ts --list",
     "bench:s": "bun bench/run.ts --tier S",
@@ -23,6 +25,8 @@
     "bench:rails": "bun bench/rails.ts",
 
     "fuzz": "bun bench/fuzz/run.ts",
+    "fuzz:quick": "TOME_FUZZ_OPS=100 bun bench/fuzz/run.ts",
+    "stress:quick": "TOME_STRESS_QUICK=1 bun bench/stress/run-all.mjs",
     "bench:full": "bun bench/run.ts --tier B",
     "bench:prepare": "bun bench/prepare.ts",
     "bench:prepare:a": "bun bench/prepare.ts --tier A",

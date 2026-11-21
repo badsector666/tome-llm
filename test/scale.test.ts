@@ -63,7 +63,7 @@ describe("ranking pre-filter is a necessary condition for a match", () => {
     }
   });
 
-  test("pre-filtered ranking equals brute-force ranking (same paths, same scores) on a random project", () => {
+  test.skipIf(process.env.TOME_FAST === "1")("pre-filtered ranking equals brute-force ranking (same paths, same scores) on a random project", () => {
     const r = rnd(11);
     const pick = () => VOCAB[Math.floor(r() * VOCAB.length)];
     const camel = (w: string) => w[0].toUpperCase() + w.slice(1);

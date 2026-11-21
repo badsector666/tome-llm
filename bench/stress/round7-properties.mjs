@@ -3,7 +3,10 @@ import fs from "fs"; import os from "os"; import path from "path"; import { exec
 import { load, selfCopy, rm, Report } from "./lib.mjs";
 import { declarations } from "../oracle/oracle.mjs";
 const T = await load(); const r = new Report("round 7: ranking properties");
-const copies = [selfCopy()]; const npm = path.join(os.tmpdir(), "tome-npm-r7"); rm(npm); fs.mkdirSync(npm); execFileSync("cp", ["-r", "/usr/lib/node_modules/npm/lib/.", npm]); copies.push(npm);
+const copies = [selfCopy()];
+const npm = path.join(os.tmpdir(), "tome-npm-r7");
+const NPM_SRC = process.env.TOME_NPM_CORPUS || "/usr/lib/node_modules/npm/lib";
+if (fs.existsSync(NPM_SRC)) { rm(npm); fs.cpSync(NPM_SRC, npm, { recursive: true }); copies.push(npm); }
 const words = (n) => n.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_$#.]+/g, " ").toLowerCase().trim();
 for (const root of copies) {
   await T.init({ root, force: true });

@@ -7,16 +7,18 @@ const r = new Report("round 6: hostile input");
 const root = makeRepo(60); await T.init({ root, force: true });
 const MAIN = path.join(REPO, "src/cli/main.ts");
 const cli = (...a) => { const t = Date.now(); const x = spawnSync(process.execPath, [MAIN, ...a], { cwd: root, encoding: "utf8", timeout: 20000, maxBuffer: 1 << 26 }); return { ...x, ms: Date.now() - t }; };
-const clean = (x) => !/\n\s+at |TypeError|RangeError|SyntaxError|Cannot read/.test(x.stderr);
+const err = (x) => x.stderr ?? "";
+const clean = (x) => !/\n\s+at |TypeError|RangeError|SyntaxError|Cannot read/.test(err(x));
 
 // CLI: odd budgets and queries on every context command
 const BUDGETS = [["--budget", "NaN"], ["--budget", "-5"], ["--budget", "0"], ["--budget", "1e9"], ["--budget", "99999999999999999999"], ["--budget", "3.7"], ["--budget=abc"], ["--budget"], ["--unknown"], ["--"]];
-const QUERIES = ["parse", "a".repeat(100000), "([", "(?:", "\\", "*", "💥", "--budget"];
+// Windows caps a single command-line argument at ~32k chars; the API-level checks below still cover huge queries.
+const QUERIES = ["parse", "a".repeat(100000), "([", "(?:", "\\", "*", "💥", "--budget"].filter((q) => process.platform !== "win32" || q.length < 8000);
 for (const cmd of ["focus", "cascade", "position"]) {
-  for (const b of BUDGETS) { const x = cli(cmd, "parse user", ...b); r.check(x.status !== null && x.status <= 1 && clean(x), `CLI ${cmd} ${b.join(" ")}`, x.stderr.split("\n").find((l) => /Error/.test(l)) ?? `status ${x.status}`); }
-  for (const q of QUERIES) { const x = cli(cmd, q); r.check(x.status !== null && x.status <= 1 && clean(x) && x.ms < 10000, `CLI ${cmd} query ${JSON.stringify(q.slice(0, 12))}`, x.stderr.split("\n").find((l) => /Error/.test(l)) ?? `${x.ms}ms status ${x.status}`); }
+  for (const b of BUDGETS) { const x = cli(cmd, "parse user", ...b); r.check(x.status !== null && x.status <= 1 && clean(x), `CLI ${cmd} ${b.join(" ")}`, err(x).split("\n").find((l) => /Error/.test(l)) ?? `status ${x.status}`); }
+  for (const q of QUERIES) { const x = cli(cmd, q); r.check(x.status !== null && x.status <= 1 && clean(x) && x.ms < 10000, `CLI ${cmd} query ${JSON.stringify(q.slice(0, 12))}`, err(x).split("\n").find((l) => /Error/.test(l)) ?? `${x.ms}ms status ${x.status}`); }
 }
-for (const ref of ["", ":", "::", "a:b:c", "src/pkg0/mod0/", "x".repeat(5000)]) { const x = cli("slice", ref); r.check(x.status !== null && x.status <= 1 && clean(x), `CLI slice ${JSON.stringify(ref.slice(0, 10))}`, x.stderr.slice(0, 80)); }
+for (const ref of ["", ":", "::", "a:b:c", "src/pkg0/mod0/", "x".repeat(5000)]) { const x = cli("slice", ref); r.check(x.status !== null && x.status <= 1 && clean(x), `CLI slice ${JSON.stringify(ref.slice(0, 10))}`, err(x).slice(0, 80)); }
 
 // API: weird budgets never produce NaN/negative/over-budget output
 for (const b of [NaN, Infinity, -Infinity, -5, 0, 0.5, 3.7, 1e18, "800", null, {}]) {

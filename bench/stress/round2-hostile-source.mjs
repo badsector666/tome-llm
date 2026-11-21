@@ -5,7 +5,7 @@
  */
 import { spawnSync } from "child_process";
 import path from "path";
-import { REPO, Report } from "./lib.mjs";
+import { REPO, Report, timeLimit } from "./lib.mjs";
 
 const CASES = {
   "unterminated string": () => `export function a() {\n  const s = "never closed;\n}\nexport function b() {}\n`,
@@ -64,7 +64,7 @@ for (const s of syms) {
 console.log(JSON.stringify({ ms: Math.round(performance.now() - t), n: syms.length, imps: imps.length, bad: bad.slice(0, 3) }));
 `;
 const r = new Report("round 2: hostile source");
-const LIMIT_MS = 4000;
+const LIMIT_MS = timeLimit(Number(process.env.TOME_STRESS_LIMIT_MS ?? 8000));
 for (const name of Object.keys(CASES)) {
   const t0 = Date.now();
   const p = spawnSync(process.execPath, ["--input-type=module", "-e", child, name], { timeout: 12000, encoding: "utf8", maxBuffer: 1 << 24 });

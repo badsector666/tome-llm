@@ -24,10 +24,13 @@ fs.writeFileSync(path.join(outside, "dir", "inner.ts"), "export function INNER_O
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "tome-fs-"));
 w(root, "src/ok.ts", "export function okFunction() {\n  return 1;\n}\n");
-// --- hostile entries
-fs.symlinkSync(root, path.join(root, "src/loop"));                       // loop back to the root
-fs.symlinkSync(path.join(outside, "secret.ts"), path.join(root, "src/linked-secret.ts")); // file symlink out
-fs.symlinkSync(path.join(outside, "dir"), path.join(root, "src/linked-dir"));           // dir symlink out
+// --- hostile entries (Windows needs Developer Mode/admin for symlinks; skip those cases when unavailable)
+const symlink = (target, link) => { try { fs.symlinkSync(target, link); return true; } catch (e) { if (e?.code === "EPERM" || e?.code === "EACCES") return false; throw e; } };
+const canLink = symlink(root, path.join(root, "src/loop"));               // loop back to the root
+if (canLink) {
+  symlink(path.join(outside, "secret.ts"), path.join(root, "src/linked-secret.ts")); // file symlink out
+  symlink(path.join(outside, "dir"), path.join(root, "src/linked-dir"));           // dir symlink out
+}
 try { execFileSync("mkfifo", [path.join(root, "src/pipe.ts")]); } catch {}
 w(root, "src/binary.ts", Buffer.concat([Buffer.from("export function fakeFromBinary() {}\n"), Buffer.alloc(4096, 0), Buffer.from([0xff, 0xfe, 0x00, 0x01])]).toString("latin1"));
 fs.writeFileSync(path.join(root, "src/binary2.ts"), Buffer.concat([Buffer.alloc(2000, 0), Buffer.from("export function fakeFromBinary2() {}\n")]));
@@ -38,7 +41,7 @@ fs.appendFileSync(path.join(root, "src/huge-generated.ts"), "export function fro
 const deep = Array.from({ length: 25 }, (_, i) => `d${i}`).join("/");
 w(root, `${deep}/deep-source.ts`, "export function deepFunction() {\n  return 'deep';\n}\n");
 // odd names
-const ODD = ["with space.ts", "colon:name.ts", "#hash.ts", "-dash.ts", "ünï-çødé.ts", "quote'\".ts", "x".repeat(200) + ".ts"];
+const ODD = ["with space.ts", "colon:name.ts", "#hash.ts", "-dash.ts", "ünï-çødé.ts", "quote'" + String.fromCharCode(34) + ".ts", "x".repeat(200) + ".ts"].filter((n) => !/[<>:"\\|?*]/.test(n)); // Windows forbids these
 ODD.forEach((n, i) => w(root, `odd/${n}`, `export function oddFn${i}() {\n  return ${i};\n}\n`));
 // git repo with ignored output
 fs.writeFileSync(path.join(root, ".gitignore"), "out/\n*.generated.ts\n");

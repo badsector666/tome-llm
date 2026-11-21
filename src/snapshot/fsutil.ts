@@ -12,7 +12,21 @@ export function writeAtomic(file: string, data: string): void {
   mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, data, "utf8");
-  renameSync(tmp, file);
+  try {
+    renameSync(tmp, file);
+  } catch (e: any) {
+    // Windows refuses rename over an existing/open target (EPERM). Retry briefly for
+    // readers to release it, then replace explicitly; writers are serialised by withLock.
+    if (e?.code !== "EPERM" && e?.code !== "EBUSY" && e?.code !== "EEXIST") throw e;
+    for (let i = 0; i < 20; i++) {
+      try { renameSync(tmp, file); return; } catch (e2: any) {
+        if (e2?.code !== "EPERM" && e2?.code !== "EBUSY") throw e2;
+        sleep(5);
+      }
+    }
+    rmSync(file, { force: true });
+    renameSync(tmp, file);
+  }
 }
 
 function alive(pid: number): boolean {

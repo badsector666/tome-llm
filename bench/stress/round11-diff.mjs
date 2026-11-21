@@ -5,7 +5,7 @@
  */
 import fs from "fs"; import os from "os"; import path from "path";
 import { execFileSync } from "child_process";
-import { load, Report } from "./lib.mjs";
+import { load, Report, timeLimit } from "./lib.mjs";
 import { declarations } from "../oracle/oracle.mjs";
 
 const T = await load();
@@ -66,7 +66,7 @@ for (const src of dirs) {
   r.check(body / picks.length >= 0.95, `${label}: changed body not delivered`, pct(body, picks.length));
   r.check(topOk === topN, `${label}: top-of-file edits misattributed`, `${topOk}/${topN}`);
   r.check(overBudget === 0 && others === 0, `${label}: budget overrun or unrelated files reported`, `${overBudget}/${others}`);
-  r.check(p95(lat) < 1500, `${label}: diff too slow`, `${p95(lat).toFixed(0)}ms`);
+  r.check(p95(lat) < timeLimit(1500), `${label}: diff too slow`, `${p95(lat).toFixed(0)}ms`);
   fs.rmSync(root, { recursive: true, force: true });
 }
 process.exit(r.done() ? 1 : 0);

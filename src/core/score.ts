@@ -95,7 +95,8 @@ export function symbolScore(name: string, tokens: string[], w: Weights): number 
   const shortWords = wordsOf(name.split(".").pop() || name); // judge precision on the member's own name: its class only adds coverage
   let s = SYM_COVER * cov * (0.5 + 0.5 * Math.min(1, matched / Math.max(1, shortWords.length)));
   if (cov >= 0.999 && tokens.length >= 2) s += SYM_FULL;
-  if (shortWords.join(" ") === tokens.join(" ")) s += SYM_EXACT;
+  // order-invariant: "parse user" and "user parse" name the same symbol
+  if (tokens.length >= 2 && shortWords.length === tokens.length && tokens.every((t) => shortWords.includes(t))) s += SYM_EXACT;
   return s;
 }
 

@@ -2,9 +2,14 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
-import { pathToFileURL } from "url";
+import { createHash } from "crypto";
+import { fileURLToPath, pathToFileURL } from "url";
 
-export const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
+export const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+export const QUICK = process.env.TOME_STRESS_QUICK === "1";
+export const JOBS = Math.max(1, Number(process.env.TOME_STRESS_JOBS ?? 1));
+/** Timing checks scale with concurrent rounds so CPU contention does not look like a regression. */
+export const timeLimit = (ms) => Math.round(ms * JOBS);
 export const load = (root = REPO) => import(pathToFileURL(path.join(root, "src/index.ts")).href);
 
 export function tmpProject(files) {
@@ -17,11 +22,43 @@ export function tmpProject(files) {
 }
 export const rm = (p) => fs.rmSync(p, { recursive: true, force: true });
 
+const DIRS = ["src", "test", "bench", "docs", "scripts"];
+const FILES = ["package.json", "README.md"];
+const IGNORE = /(^|[\\/])(work|results|\.tome)([\\/]|$)/;
+
+/** Fingerprint the source tree so every round process reuses one filtered template instead of re-walking the repo. */
+function stamp() {
+  const h = createHash("sha1");
+  const walk = (p) => {
+    for (const e of fs.readdirSync(p, { withFileTypes: true })) {
+      if (IGNORE.test(e.name)) continue;
+      const q = path.join(p, e.name);
+      if (e.isDirectory()) walk(q);
+      else if (e.isFile()) h.update(q.slice(REPO.length) + ":" + fs.statSync(q).mtimeMs + ";");
+    }
+  };
+  for (const d of DIRS) walk(path.join(REPO, d));
+  for (const f of FILES) h.update(f + ":" + fs.statSync(path.join(REPO, f)).mtimeMs + ";");
+  return h.digest("hex").slice(0, 12);
+}
+
+function template() {
+  const t = path.join(os.tmpdir(), "tome-self-template-" + stamp());
+  if (!fs.existsSync(t)) {
+    const staging = t + "-" + process.pid;
+    fs.rmSync(staging, { recursive: true, force: true });
+    fs.mkdirSync(staging, { recursive: true });
+    for (const d of DIRS) fs.cpSync(path.join(REPO, d), path.join(staging, d), { recursive: true, filter: (s) => !IGNORE.test(s) });
+    for (const f of FILES) fs.copyFileSync(path.join(REPO, f), path.join(staging, f));
+    try { fs.renameSync(staging, t); } catch { fs.rmSync(staging, { recursive: true, force: true }); }
+  }
+  return t;
+}
+
 /** Copy of this repo's own tree (src, test, bench, docs) so a round can index "Tome on itself" without writing into it. */
 export function selfCopy() {
   const dest = fs.mkdtempSync(path.join(os.tmpdir(), "tome-self-"));
-  for (const d of ["src", "test", "bench", "docs", "scripts"]) fs.cpSync(path.join(REPO, d), path.join(dest, d), { recursive: true, filter: (s) => !/\/(work|results|\.tome)(\/|$)/.test(s) });
-  for (const f of ["package.json", "README.md"]) fs.copyFileSync(path.join(REPO, f), path.join(dest, f));
+  fs.cpSync(template(), dest, { recursive: true });
   return dest;
 }
 

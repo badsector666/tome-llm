@@ -7,7 +7,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { spawnSync } from "child_process";
-import { load, Report, REPO } from "./lib.mjs";
+import { load, Report, REPO, timeLimit } from "./lib.mjs";
 
 const T = await load();
 const sizes = process.argv.slice(2).map(Number).filter(Boolean);
@@ -60,10 +60,10 @@ for (const n of SIZES) {
   const [coldCasc, st2] = cli(root, "cascade", "parse user token", "--budget", "800");
   console.log(`${String(n).padStart(5)} ${String(snap.stats.symbols).padStart(7)} ${(init / 1000).toFixed(1).padStart(5)}s  ${(up0 / 1000).toFixed(1).padStart(6)}s   ${(up1 / 1000).toFixed(1).padStart(6)}s   ${(bytes / 1048576).toFixed(1).padStart(5)}MB  ${median(lat).toFixed(0).padStart(5)}/${p95(lat).toFixed(0).padStart(5)}ms  ${sliceT.toFixed(0).padStart(4)}ms ${casc.toFixed(0).padStart(6)}ms ${rss.toFixed(0).padStart(5)}MB   ${(coldFocus / 1000).toFixed(1)}s / ${(coldCasc / 1000).toFixed(1)}s`);
   r.check(st1 === 0 && st2 === 0, `${n} files: CLI exit status`, `${st1}/${st2}`);
-  r.check(coldFocus <= 6000, `${n} files: cold CLI focus too slow`, `${coldFocus.toFixed(0)}ms`);
-  r.check(coldCasc <= 8000, `${n} files: cold CLI cascade too slow`, `${coldCasc.toFixed(0)}ms`);
-  r.check(median(lat) <= 400, `${n} files: focus p50 too slow`, `${median(lat).toFixed(0)}ms`);
-  r.check(p95(lat) <= 1500, `${n} files: focus p95 too slow`, `${p95(lat).toFixed(0)}ms`);
+  r.check(coldFocus <= timeLimit(6000), `${n} files: cold CLI focus too slow`, `${coldFocus.toFixed(0)}ms`);
+  r.check(coldCasc <= timeLimit(8000), `${n} files: cold CLI cascade too slow`, `${coldCasc.toFixed(0)}ms`);
+  r.check(median(lat) <= timeLimit(400), `${n} files: focus p50 too slow`, `${median(lat).toFixed(0)}ms`);
+  r.check(p95(lat) <= timeLimit(1500), `${n} files: focus p95 too slow`, `${p95(lat).toFixed(0)}ms`);
   r.check(up0 <= init / 2, `${n} files: no-change update not cheaper than init`, `${up0.toFixed(0)}ms vs ${init.toFixed(0)}ms`);
   r.check(rss <= 2048, `${n} files: memory`, `${rss.toFixed(0)}MB`);
   fs.rmSync(root, { recursive: true, force: true });

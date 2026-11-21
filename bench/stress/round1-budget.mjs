@@ -1,13 +1,13 @@
 /** Round 1 — budget pressure. Invariant: the delivered context never exceeds the budget, by the tool's own estimator. */
-import { load, selfCopy, rm, Report } from "./lib.mjs";
+import { load, selfCopy, rm, Report, QUICK } from "./lib.mjs";
 
 const T = await load();
 const root = selfCopy();
 await T.init({ root, force: true });
 const r = new Report("round 1: budget pressure");
 
-const QUERIES = ["", "rank", "how does the budget trimming keep relevant symbols", "handle rpc", "x", "the of and", "pack context", "slice symbol", "cascade pin bodies", "git delta parse", "🙂 unicode ünïcode", "a".repeat(300)];
-const BUDGETS = [1, 2, 3, 5, 8, 10, 15, 20, 30, 50, 75, 100, 150, 200, 400, 800];
+const QUERIES = QUICK ? ["", "rank", "pack context", "🙂 unicode ünïcode"] : ["", "rank", "how does the budget trimming keep relevant symbols", "handle rpc", "x", "the of and", "pack context", "slice symbol", "cascade pin bodies", "git delta parse", "🙂 unicode ünïcode", "a".repeat(300)];
+const BUDGETS = QUICK ? [1, 5, 20, 100, 400] : [1, 2, 3, 5, 8, 10, 15, 20, 30, 50, 75, 100, 150, 200, 400, 800];
 const actual = (s) => T.estimateTokens(s);
 
 for (const budget of BUDGETS) {

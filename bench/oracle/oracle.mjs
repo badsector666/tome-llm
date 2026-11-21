@@ -3,6 +3,7 @@ import { createRequire } from "module";
 import { execFileSync } from "child_process";
 import fs from "fs";
 import path from "path";
+import { fileURLToPath } from "url";
 
 /** TypeScript is a dev-time tool for this harness only (Tome itself stays zero-dep): project-local first, then global. */
 function loadTypeScript() {
@@ -43,7 +44,7 @@ function memberName(m) {
 }
 
 /** Module-level declarations + class members. Nested helpers inside functions are not "API surface". */
-const PY_SCRIPT = path.join(path.dirname(new URL(import.meta.url).pathname), "py-oracle.py");
+const PY_SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), "py-oracle.py");
 
 /** Python ground truth for many files in ONE python3 process: [[absPath, relName], ...] → Map(rel → declarations | names). */
 export function pythonDeclarations(pairs, { names = false } = {}) {

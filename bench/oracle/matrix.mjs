@@ -12,12 +12,12 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { execFileSync } from "child_process";
-import { pathToFileURL } from "url";
+import { fileURLToPath, pathToFileURL } from "url";
 import { declarations, allDeclNames } from "./oracle.mjs";
 
 const arg = (name, dflt) => { const i = process.argv.indexOf("--" + name); return i > 0 ? process.argv[i + 1] : dflt; };
 const parseMap = (s) => Object.fromEntries(s.split(",").map((kv) => kv.split("=")));
-const HERE = path.dirname(new URL(import.meta.url).pathname);
+const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, "../..");
 const TOOLS = parseMap(arg("tools", `tome=${REPO}`));
 const CODES = parseMap(arg("codes", `self=${REPO}`));

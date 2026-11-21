@@ -156,7 +156,7 @@ describe("tome diff on real git repos", () => {
     } finally { done(root); }
   });
 
-  test("budget is a hard promise at every size, reported == actual; a 300-file diff stays fast", async () => {
+  test.skipIf(process.env.TOME_FAST === "1")("budget is a hard promise at every size, reported == actual; a 300-file diff stays fast", async () => {
     const many: Record<string, string> = { ...SAMPLE };
     for (let i = 0; i < 300; i++) many[`gen/f${i}.ts`] = `export function g${i}() {\n  return ${i};\n}\n`;
     const root = await repo(many);
