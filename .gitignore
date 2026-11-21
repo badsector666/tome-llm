@@ -1,0 +1,3 @@
+.tome/
+node_modules/
+dist/*.tgz

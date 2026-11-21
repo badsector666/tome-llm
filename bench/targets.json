@@ -1,0 +1,128 @@
+{
+  "queries": [
+    {
+      "id": "orient",
+      "label": "Orient on architecture and entry points",
+      "purpose": "understand architecture and entry points",
+      "kind": "cascade",
+      "budget": 800
+    },
+    {
+      "id": "auth",
+      "label": "Where is authentication / login handled?",
+      "purpose": "authentication login auth session",
+      "kind": "focus",
+      "budget": 600
+    },
+    {
+      "id": "entry",
+      "label": "Show the main entry points",
+      "purpose": "main entry point index bootstrap",
+      "kind": "focus",
+      "budget": 500
+    },
+    {
+      "id": "deps",
+      "label": "What are the core modules and their imports?",
+      "purpose": "core modules imports dependencies",
+      "kind": "cascade",
+      "budget": 700
+    }
+  ],
+  "tiers": {
+    "S": [
+      {
+        "id": "tome-self",
+        "name": "Tome (self)",
+        "kind": "local",
+        "path": ".",
+        "note": "Dogfood — already on disk"
+      },
+      {
+        "id": "express",
+        "name": "expressjs/express",
+        "kind": "git",
+        "url": "https://github.com/expressjs/express.git",
+        "ref": "master",
+        "shallow": true,
+        "note": "Classic small Node HTTP framework"
+      }
+    ],
+    "A": [
+      {
+        "id": "fastify",
+        "name": "fastify/fastify",
+        "kind": "git",
+        "url": "https://github.com/fastify/fastify.git",
+        "ref": "main",
+        "shallow": true,
+        "note": "Modern TS-friendly Node framework"
+      },
+      {
+        "id": "hono",
+        "name": "honojs/hono",
+        "kind": "git",
+        "url": "https://github.com/honojs/hono.git",
+        "ref": "main",
+        "shallow": true,
+        "note": "Small ultra-fast TS web framework"
+      },
+      {
+        "id": "zod",
+        "name": "colinhacks/zod",
+        "kind": "git",
+        "url": "https://github.com/colinhacks/zod.git",
+        "ref": "main",
+        "shallow": true,
+        "note": "Dense pure-TS library, many symbols"
+      }
+    ],
+    "B": [
+      {
+        "id": "vite",
+        "name": "vitejs/vite",
+        "kind": "git",
+        "url": "https://github.com/vitejs/vite.git",
+        "ref": "main",
+        "shallow": true,
+        "note": "Medium TS monorepo — use packages/vite if full clone is heavy"
+      },
+      {
+        "id": "nestjs-core",
+        "name": "nestjs/nest (sample or core)",
+        "kind": "git",
+        "url": "https://github.com/nestjs/nest.git",
+        "ref": "master",
+        "shallow": true,
+        "subdir": "packages/core",
+        "note": "Larger TS framework; subdir keeps bench tractable"
+      }
+    ]
+  },
+  "competitors": [
+    {
+      "id": "mcp-codebase-index",
+      "name": "mcp-codebase-index",
+      "install": "pip install \"mcp-codebase-index[mcp]\"",
+      "notes": "Python zero-dep structural index. Closest peer. Run equivalent orient/search queries and record tokens + time."
+    },
+    {
+      "id": "repomix",
+      "name": "Repomix",
+      "install": "npm i -g repomix",
+      "notes": "One-shot pack. Measure packed token count vs Tome orientation budget."
+    },
+    {
+      "id": "codebase-memory-mcp",
+      "name": "codebase-memory-mcp",
+      "install": "curl -fsSL https://raw.githubusercontent.com/DeusData/codebase-memory-mcp/main/install.sh | bash",
+      "notes": "~50MB native binary. Graph queries. Record structural query tokens only — not a fair recurring-context compare."
+    },
+    {
+      "id": "tzero",
+      "name": "T-Zero",
+      "install": "pip install tzero-mcp  # or see GitHub toprakahmetaydogmus/TZeroAlgorithm",
+      "notes": "AST skeleton. Measure skeleton size vs Tome cascade under same budget."
+    }
+  ]
+}

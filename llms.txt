@@ -1,0 +1,16 @@
+# tome
+
+> Zero-dependency tool that gives any LLM a precise position in a codebase within a hard token budget
+
+<!-- tome:begin -->
+## Start here
+- [AGENTS.md](AGENTS.md): how to work in this repo with Tome — read first
+- First commands: `tome status` → `tome init` (if needed) → `tome task "<goal>"`
+
+## Code map
+- [src/](src/): TypeScript
+- [bench/](bench/): JavaScript
+- [test/](test/): TypeScript
+- [docs/](docs/): Markdown
+- [scripts/](scripts/): JavaScript
+<!-- tome:end -->

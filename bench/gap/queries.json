@@ -1,0 +1,17 @@
+[
+ {"q":"failure-loop guard decides to intervene","truth":["tokeneconomizer/loopguard/rules.py"]},
+ {"q":"how is a stuck state detected from repeated errors","truth":["tokeneconomizer/loopguard/state.py","tokeneconomizer/loopguard/rules.py"]},
+ {"q":"per tool call turn guard","truth":["tokeneconomizer/loopguard/turn.py"]},
+ {"q":"learn repository facts from finished sessions","truth":["tokeneconomizer/microskills/lifecycle.py","tokeneconomizer/microskills/distiller.py"]},
+ {"q":"classify shell command by intent","truth":["tokeneconomizer/microskills/observe.py"]},
+ {"q":"unused tool streak proposal","truth":["tokeneconomizer/toolprune/stage.py"]},
+ {"q":"model pricing and cost per token","truth":["tokeneconomizer/pricing.py"]},
+ {"q":"parse codex rollout session log","truth":["tokeneconomizer/trace/codex.py"]},
+ {"q":"claude code session log format","truth":["tokeneconomizer/trace/claude.py"]},
+ {"q":"hook dispatch entry point","truth":["tokeneconomizer/plugin/hook.py","tokeneconomizer/plugin/controller.py"]},
+ {"q":"settings and their old alias names","truth":["tokeneconomizer/plugin/config.py","tokeneconomizer/config.py"]},
+ {"q":"deny list of tools for next session","truth":["tokeneconomizer/plugin/denylist.py"]},
+ {"q":"per repository state store on disk","truth":["tokeneconomizer/plugin/store.py"]},
+ {"q":"windows process spawn detached","truth":["tokeneconomizer/plugin/winspawn.py"]},
+ {"q":"repo map generation","truth":["tokeneconomizer/plugin/repomap.py","tokeneconomizer/plugin/repomap_gen.py"]}
+]

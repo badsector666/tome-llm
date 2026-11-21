@@ -1,0 +1,12 @@
+[
+ {"q":"percentile of turn lengths that ended well","truth":["tokeneconomizer/loopguard/envelope.py"]},
+ {"q":"parallel hooks overwrite each other session document","truth":["tokeneconomizer/plugin/hookqueue.py"]},
+ {"q":"which repository does a session belong to","truth":["tokeneconomizer/plugin/repos.py"]},
+ {"q":"refresh the tool catalog from host cli","truth":["tokeneconomizer/plugin/toolcheck.py"]},
+ {"q":"what each session cost ledger","truth":["tokeneconomizer/plugin/accounting.py","tokeneconomizer/ledger.py"]},
+ {"q":"cursor agent trace events","truth":["tokeneconomizer/trace/cursor.py"]},
+ {"q":"paid judge for stuck detection","truth":["tokeneconomizer/loopguard/judge.py"]},
+ {"q":"environment facts from recurring failures","truth":["tokeneconomizer/microskills/envfacts.py"]},
+ {"q":"run agent side call through host cli","truth":["tokeneconomizer/plugin/sidecall.py"]},
+ {"q":"probe copilot end to end","truth":["tokeneconomizer/plugin/probe.py"]}
+]

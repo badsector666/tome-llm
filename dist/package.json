@@ -1,0 +1,33 @@
+{
+  "name": "tome",
+  "version": "1.7.0",
+  "description": "Zero-dependency tool that gives any LLM a precise position in a codebase within a hard token budget",
+  "type": "module",
+  "bin": {
+    "tome": "./cli.js"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./core": "./core.js"
+  },
+  "engines": {
+    "bun": ">=1.0.0"
+  },
+  "keywords": [
+    "llm",
+    "codebase",
+    "context",
+    "mcp",
+    "token-budget",
+    "code-index",
+    "zero-dep"
+  ],
+  "license": "MIT",
+  "files": [
+    "index.js",
+    "core.js",
+    "cli.js",
+    "README.md",
+    "LICENSE"
+  ]
+}
