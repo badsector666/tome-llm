@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+- **Windows correctness**: `writeAtomic` retries and replaces when rename hits EPERM; stress rounds skip symlinks, filenames and CLI argument lengths the platform forbids; harnesses use `fileURLToPath` instead of URL pathnames (no more doubled drive letters).
+- **Ranking**: the exact-name bonus is word-order invariant, so "parse user" and "user parse" rank the same.
+- **Kotlin extraction**: multi-line expression bodies (`fun f() = try { … } catch { … }`) now end on their last line; end-exact improved from 98.2% to 98.7% on the local Kotlin corpus.
+- **Grading**: tree-sitter oracles now grade intact declarations in files with localized errors instead of dropping the whole file.
+- **Faster checks**: `test:fast`, `check:fast`, `stress:quick` and `fuzz:quick`; stress rounds run two at a time against a cached source template, and timing limits scale with concurrency.
+
 ## 1.7.0
 - **Removed** the real-model replay benchmark (`bench/replay/`, `bench:replay`, its test) and billed-usage import (`tome stats --import`, `src/stats/usage.ts`). Neither could run here: no API key and no host-reported thinking tokens. Local token estimates, the scripted-agent tests and `tome stats --goals` remain.
 - **Parser-backed syntax guard** for C#, Kotlin and Swift via tree-sitter (`src/edit/syntax-tree.ts`); skips cleanly when the bindings are absent. Compiler front ends still take precedence where installed.

@@ -4,8 +4,8 @@ Only work that is not done yet. Finished work is in [CHANGELOG.md](./CHANGELOG.m
 
 ## Accuracy
 
-- **Compiler-grade grading for C#, Kotlin and Swift.** They are graded against tree-sitter grammars today; Roslyn, kotlinc and swiftc front ends would remove the "files with grammar errors are excluded" caveat. Grader hook: `bench/oracle/lang/run.mjs` (`ORACLES`). The 16 languages added in 1.6.0 have tree-sitter graders but only fixture corpora; real corpora need `FULL=1`.
-- **Remaining unscanned constructs** ([LANGUAGES.md](./LANGUAGES.md#known-limits)): C/C++ template-heavy headers, Kotlin multi-line expression bodies, C#/Swift accessors. Ruby `%w[]`/`%q{}` literals are fixed.
+- **Compiler-grade grading for C#, Kotlin and Swift.** Tree-sitter now grades intact declarations even in files with localized errors, but a `#if` that splits a type's braces still hides the whole type. Roslyn, kotlinc and swiftc front ends would recover those. Grader hook: `bench/oracle/lang/run.mjs` (`ORACLES`). The 16 languages added in 1.6.0 have tree-sitter graders but only fixture corpora; real corpora need `FULL=1`.
+- **Remaining unscanned constructs** ([LANGUAGES.md](./LANGUAGES.md#known-limits)): C/C++ template-heavy headers and C#/Swift accessors. Kotlin multi-line expression bodies and Ruby `%w[]`/`%q{}` literals are fixed.
 - **Project-file-aware import edges for C# and Swift.** 1.6.0 added path-convention resolution; mapping namespaces through `.csproj` and modules through `Package.swift` still needs those files parsed at snapshot time.
 
 ## Performance

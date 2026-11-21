@@ -53,7 +53,7 @@ Comments, strings and literals are masked per language before any scan (Rust raw
 - **C#**: properties are reported as members without their accessors; namespace→file edges use path conventions, not `.csproj` namespaces.
 - **Swift**: module→file edges use path conventions (`Sources/Module/…`), not `Package.swift` targets.
 - **Ruby**: `%w[]`/`%q{}` literals are masked; some nested heredoc forms can still desynchronise `end` matching; code that builds classes dynamically is invisible.
-- **Kotlin**: expression-bodied functions that continue across several lines can end early.
+
 - All languages: macro- or code-generated declarations are not seen.
 
 ## Adding a language

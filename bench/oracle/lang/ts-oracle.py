@@ -29,11 +29,16 @@ def name_of(n):
     f = name_node(n)
     return text(f).split(".")[-1].split("<")[0].strip() if f is not None else None
 
+def clean(n):
+    # A declaration is trustworthy only if the parser recovered it without ERROR/missing nodes.
+    # This lets files with #if-split braces contribute their intact declarations instead of being dropped.
+    return n.type != "ERROR" and not n.is_missing and all(clean(c) for c in n.children)
+
 def run(src, parser):
     tree = parser.parse(src)
-    if tree.root_node.has_error: return None  # grammar error recovery (typically #if-split braces) makes the reference itself unreliable: not graded
     out = []
     def add(kind, name, owner, node, at=None):
+        if not clean(node): return
         a = at or node
         out.append(dict(kind=kind, name=name, owner=owner, start=a.start_point[0] + 1, end=node.end_point[0] + 1))
     def is_const_prop(n):

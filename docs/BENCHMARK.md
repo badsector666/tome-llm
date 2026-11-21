@@ -1,6 +1,6 @@
 # Benchmarks
 
-Everything here is reproducible from this repository. Numbers are from the 1.6.0 build unless a row says otherwise.
+Everything here is reproducible from this repository. Numbers were measured on the 1.6.0 build; re-run the graders after any change to extraction or ranking.
 
 ## Extraction accuracy
 
@@ -26,7 +26,7 @@ The 16 languages added in 1.6.0 have tree-sitter graders but only tiny local fix
 Corpora: Go, Rust and Ruby standard libraries; the JDK's `java.base`/`java.desktop`/`java.xml` sources; Symfony and PHP-Parser; Redis (C); LevelDB (C++); Newtonsoft.Json (C#); koin and kotlinx-datetime (Kotlin); Alamofire (Swift); 3 000 JS/TS files from global npm packages (minified bundles are listed but not graded).
 
 Honest caveats:
-- **C#, Kotlin, Swift** are graded against tree-sitter grammars, not compiler front ends. Files where tree-sitter itself reports a syntax error (often `#if`-split braces) are excluded, so the "files graded" column is smaller than the corpus. A compiler-grade check is on the [roadmap](./ROADMAP.md).
+- **C#, Kotlin, Swift** are graded against tree-sitter grammars, not compiler front ends. Declarations inside parser ERROR nodes are skipped, while intact declarations in the same file are still graded. A `#if` that splits a type's braces can swallow the whole type, so those files contribute few declarations; compiler front ends would recover them (see [ROADMAP.md](./ROADMAP.md)).
 - **C/C++** libclang skips inactive `#if` branches and unresolved templates; Tome indexes what the text shows, so it reports extra symbols there (1 044 in the C sample). The grader prints extras and mismatches by kind so they can be reviewed.
 - Samples are seeded and fixed; the corpora differ per machine only by version.
 
@@ -63,7 +63,7 @@ The "bogus" column (18) counts names from this repo's Go/Ruby/PHP/Rust graders u
 
 ## Robustness
 
-`bun run stress` runs 11 rounds (budgets, hostile source, scale to 20k files, concurrency and corruption, filesystem hostility, hostile CLI/MCP input, ranking properties, real-world JS/TS differential, incremental ≡ fresh, Python differential, diff-aware focus). All 11 pass on 1.0.0; see [bench/stress/README.md](../bench/stress/README.md) for what each round found. `bun test` has ~380 tests; `bun run check-loc` enforces ≤100 effective lines per source file.
+`bun run stress` runs 11 rounds (budgets, hostile source, scale to 20k files, concurrency and corruption, filesystem hostility, hostile CLI/MCP input, ranking properties, real-world JS/TS differential, incremental ≡ fresh, Python differential, diff-aware focus). All 11 pass on 1.7.0 (verified in `stress:quick` mode); see [bench/stress/README.md](../bench/stress/README.md) for what each round found. `bun test` has 383 tests; `bun run check-loc` enforces ≤100 effective lines per source file.
 
 ## Peer comparison
 

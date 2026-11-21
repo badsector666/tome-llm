@@ -25,18 +25,27 @@ export type Spec = {
 const MAX_SIG = 120;
 const attr = (line: string) => /^\s*#!?\[/.test(line); // whole-line Rust/PHP attributes; other languages declare theirs in spec.skip
 
+/** Kotlin `fun f() = ...`: extend the end past further blocks of one expression (`} catch {}`, `}.also {}`). */
+const exprEnd = (m: string[], from: number, h: Pos, hi: number, work: Work): Pos | null => {
+  const close = matchBrace(m, h.line, h.col, work);
+  if (!close || !/\bfun\s/.test(m[from]) || !/\)\s*(?::[^=]*)?=/.test(m.slice(from, h.line + 1).join(" "))) return close;
+  let end = close;
+  for (;;) { const nx = header(m, end.line, end.col + 1, hi, undefined, work); if (!nx.brace) break;
+    let between = ""; for (let n = end.line; n <= nx.line; n++) between += m[n].slice(n === end.line ? end.col + 1 : 0, n === nx.line ? nx.col : undefined) + " ";
+    if (!/^\s*(?:[.?:+\-*/%&|^]|\b(?:catch|else|finally)\b)/.test(between)) break;
+    const nc = matchBrace(m, nx.line, nx.col, work); if (!nc) break; end = nc; } return end;
+};
+
 export function scanDecls(path: string, content: string, spec: Spec): SymbolLoc[] {
   const raw = content.split("\n");
   const m = spec.ifdef ? pruneIfdefs(maskWith(content, spec.mask)) : maskWith(content, spec.mask);
   const work: Work = { left: Math.max(2_000_000, content.length * 16) };
   const out: SymbolLoc[] = [];
-  const add = (name: string, kind: Kind, owner: string | null, from: number, end: number) =>
-    out.push({ path, name: owner ? `${owner}.${name}` : name, kind: owner && kind === "fn" ? "method" : kind, sig: raw[from].trim().replace(/\s+/g, " ").slice(0, MAX_SIG), start: from + 1, end: end + 1 });
+  const add = (name: string, kind: Kind, owner: string | null, from: number, end: number) => out.push({ path, name: owner ? `${owner}.${name}` : name, kind: owner && kind === "fn" ? "method" : kind, sig: raw[from].trim().replace(/\s+/g, " ").slice(0, MAX_SIG), start: from + 1, end: end + 1 });
 
   function region(lo: number, loCol: number, hi: number, hiCol: number, owner: string | null, ctx: string) {
     const text = (i: number) => {
-      let s = i === hi ? m[i].slice(0, hiCol) : m[i];
-      if (spec.blank) s = s.replace(spec.blank, (x) => " ".repeat(x.length));
+      let s = i === hi ? m[i].slice(0, hiCol) : m[i]; if (spec.blank) s = s.replace(spec.blank, (x) => " ".repeat(x.length));
       return i === lo && loCol ? " ".repeat(Math.min(loCol, s.length)) + s.slice(loCol) : s;
     };
     let i = lo;
@@ -49,21 +58,18 @@ export function scanDecls(path: string, content: string, spec: Spec): SymbolLoc[
       const find = (l: string) => {
         for (const rule of spec.rules) {
           if (dead.has(rule) || (rule.ctx && !rule.ctx.includes(ctx))) continue;
-          const r = rule.re.exec(l);
-          const hit = r && rule.make(r, l);
+          const r = rule.re.exec(l), hit = r && rule.make(r, l);
           if (hit) return { r: r!, hit, rule };
         }
         return null;
       };
-      let found = find(line);
-      let from = i; // line of the declared name
-      let hl = i; // line where the header scan starts (differs from `from` when a joined match ends on the next line)
+      let found = find(line), from = i, hl = i; // name line / header-scan line (joined matches can spill)
       let col = found ? found.r[0].length : 0;
       let h: Pos & { brace: boolean } = { line: i, col: 0, brace: false }, close: Pos | null = null;
       const place = () => {
         const hit = found!.hit, text0 = hl > i ? text(hl) : line;
         h = hit.paren ? { line: i, col: line.lastIndexOf("(", col), brace: true } : header(m, hl, "({".includes(text0[col - 1]) ? col - 1 : col, hi, spec.cont, work); // a `(` or `{` the rule consumed still counts
-        close = h.brace ? (hit.paren ? matchBrace(m, h.line, h.col, work, "(", ")") : matchBrace(m, h.line, h.col, work)) : null;
+        close = h.brace ? (hit.paren ? matchBrace(m, h.line, h.col, work, "(", ")") : exprEnd(m, from, h, hi, work)) : null;
         if (h.brace && !close && hit.open) close = { line: hi, col: m[hi].length }; // braces split across #if branches: scan the body to the end of this region
       };
       if (found) {
@@ -71,21 +77,17 @@ export function scanDecls(path: string, content: string, spec: Spec): SymbolLoc[
         while (found && found.hit.needBody && !close) { dead.add(found.rule); found = find(line); col = found ? found.r[0].length : 0; if (found) place(); }
       }
       if (!found && spec.join && !/[;{}]\s*$/.test(line)) {
-        let n = i + 1;
-        while (n <= hi && !text(n).trim()) n++;
+        let n = i + 1; while (n <= hi && !text(n).trim()) n++;
         const nxt = n <= hi ? text(n) : "";
         found = nxt ? find(line + " " + nxt.trimStart()) : null;
         if (found) {
           const j = joinPlace(line, nxt, found.r[0].length, found.hit.names?.[0] ?? found.hit.name ?? "");
-          col = j.col;
-          if (j.spills) { hl = n; from = j.nameOnFirst ? i : n; }
+          col = j.col; if (j.spills) { hl = n; from = j.nameOnFirst ? i : n; }
         }
         if (found) { place(); if (found.hit.needBody && !close) found = null; }
       }
       if (found) {
-        const { hit } = found;
-        const hs = hl;
-        const last = close ? close.line : h.line;
+        const { hit } = found, hs = hl, last = close ? close.line : h.line;
         const names = hit.names ?? (hit.name ? [hit.name] : []);
         if (hit.kind) for (const n of names) add(n, hit.kind, hit.owner ?? owner, from, last);
         if (hit.declarators && hit.kind) for (const d of extraDeclarators(m, hs, col, h)) add(d.name, hit.kind, hit.owner ?? owner, d.line, d.line);
@@ -97,8 +99,7 @@ export function scanDecls(path: string, content: string, spec: Spec): SymbolLoc[
         i = (hit.tail && close ? Math.max(last, tailEnd(m, close, hi, work)) : last) + 1;
         continue;
       }
-      const sk = header(m, i, 0, hi, spec.cont, work);
-      const skClose = sk.brace ? matchBrace(m, sk.line, sk.col, work) : null;
+      const sk = header(m, i, 0, hi, spec.cont, work), skClose = sk.brace ? matchBrace(m, sk.line, sk.col, work) : null;
       i = Math.max(i, skClose ? skClose.line : sk.line) + 1;
     }
   }

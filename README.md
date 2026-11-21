@@ -106,15 +106,23 @@ docs/           RAILS, LANGUAGES, BENCHMARK, COMPARISON, ROADMAP, CHANGELOG
 ```bash
 bun run build          # produce the publishable dist/ package (ESM, Bun ≥ 1.0)
 bun test               # full suite (fixtures live in the OS temp dir, not in your repo)
+bun run test:fast      # skip the 3 heavy tests (~99s instead of ~170s)
 bun run check-loc      # enforces ≤100 effective lines per source file
 bun run check          # both
+bun run check:fast     # check-loc + fast tests
 bun run stress         # 11 escalating stress rounds (needs `npm i -g typescript@5` for rounds 7, 8 and 11)
+bun run stress:quick   # smaller samples, 2 rounds in parallel (~2 min instead of ~8)
 bun run bench:oracle   # retrieval quality against a TypeScript-AST oracle (same TypeScript 5 requirement)
 bun run bench:lang     # extractor grading (offline fixtures; FULL=1 for real corpora)
 bun run bench:rails    # token cost of the rails path vs read-whole-file / rewrite-whole-file
 
 bun run fuzz           # seeded safety fuzz of edit/insert/delete/replace/rename/batch/hook; exit 1 on any violation
+bun run fuzz:quick     # 100 operations instead of 500
 ```
+
+Speed knobs: `TOME_FAST=1` skips heavy tests, `TOME_FUZZ_OPS=N` sets the fuzz count,
+`TOME_STRESS_QUICK=1` shrinks stress samples, `TOME_STRESS_JOBS=N` sets parallel rounds (default 2),
+and `TOME_STRESS_LIMIT_MS=N` raises the hostile-source time limit on slower machines.
 
 ## Design rules enforced
 

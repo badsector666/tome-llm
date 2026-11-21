@@ -28,7 +28,24 @@ function writeAtomic(file, data) {
   mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, data, "utf8");
-  renameSync(tmp, file);
+  try {
+    renameSync(tmp, file);
+  } catch (e) {
+    if (e?.code !== "EPERM" && e?.code !== "EBUSY" && e?.code !== "EEXIST")
+      throw e;
+    for (let i = 0;i < 20; i++) {
+      try {
+        renameSync(tmp, file);
+        return;
+      } catch (e2) {
+        if (e2?.code !== "EPERM" && e2?.code !== "EBUSY")
+          throw e2;
+        sleep(5);
+      }
+    }
+    rmSync(file, { force: true });
+    renameSync(tmp, file);
+  }
 }
 function alive(pid) {
   try {
@@ -1169,6 +1186,27 @@ function maskWith(content, cfg) {
 // src/extract/gen/scan.ts
 var MAX_SIG = 120;
 var attr = (line) => /^\s*#!?\[/.test(line);
+var exprEnd = (m, from, h, hi, work) => {
+  const close = matchBrace(m, h.line, h.col, work);
+  if (!close || !/\bfun\s/.test(m[from]) || !/\)\s*(?::[^=]*)?=/.test(m.slice(from, h.line + 1).join(" ")))
+    return close;
+  let end = close;
+  for (;; ) {
+    const nx = header(m, end.line, end.col + 1, hi, undefined, work);
+    if (!nx.brace)
+      break;
+    let between = "";
+    for (let n = end.line;n <= nx.line; n++)
+      between += m[n].slice(n === end.line ? end.col + 1 : 0, n === nx.line ? nx.col : undefined) + " ";
+    if (!/^\s*(?:[.?:+\-*/%&|^]|\b(?:catch|else|finally)\b)/.test(between))
+      break;
+    const nc = matchBrace(m, nx.line, nx.col, work);
+    if (!nc)
+      break;
+    end = nc;
+  }
+  return end;
+};
 function scanDecls(path, content, spec) {
   const raw = content.split(`
 `);
@@ -1201,22 +1239,19 @@ function scanDecls(path, content, spec) {
         for (const rule of spec.rules) {
           if (dead.has(rule) || rule.ctx && !rule.ctx.includes(ctx))
             continue;
-          const r = rule.re.exec(l);
-          const hit = r && rule.make(r, l);
+          const r = rule.re.exec(l), hit = r && rule.make(r, l);
           if (hit)
             return { r, hit, rule };
         }
         return null;
       };
-      let found = find(line);
-      let from = i;
-      let hl = i;
+      let found = find(line), from = i, hl = i;
       let col = found ? found.r[0].length : 0;
       let h = { line: i, col: 0, brace: false }, close = null;
       const place = () => {
         const hit = found.hit, text0 = hl > i ? text(hl) : line;
         h = hit.paren ? { line: i, col: line.lastIndexOf("(", col), brace: true } : header(m, hl, "({".includes(text0[col - 1]) ? col - 1 : col, hi, spec.cont, work);
-        close = h.brace ? hit.paren ? matchBrace(m, h.line, h.col, work, "(", ")") : matchBrace(m, h.line, h.col, work) : null;
+        close = h.brace ? hit.paren ? matchBrace(m, h.line, h.col, work, "(", ")") : exprEnd(m, from, h, hi, work) : null;
         if (h.brace && !close && hit.open)
           close = { line: hi, col: m[hi].length };
       };
@@ -1251,9 +1286,7 @@ function scanDecls(path, content, spec) {
         }
       }
       if (found) {
-        const { hit } = found;
-        const hs = hl;
-        const last = close ? close.line : h.line;
+        const { hit } = found, hs = hl, last = close ? close.line : h.line;
         const names2 = hit.names ?? (hit.name ? [hit.name] : []);
         if (hit.kind)
           for (const n of names2)
@@ -1271,8 +1304,7 @@ function scanDecls(path, content, spec) {
         i = (hit.tail && close ? Math.max(last, tailEnd(m, close, hi, work)) : last) + 1;
         continue;
       }
-      const sk = header(m, i, 0, hi, spec.cont, work);
-      const skClose = sk.brace ? matchBrace(m, sk.line, sk.col, work) : null;
+      const sk = header(m, i, 0, hi, spec.cont, work), skClose = sk.brace ? matchBrace(m, sk.line, sk.col, work) : null;
       i = Math.max(i, skClose ? skClose.line : sk.line) + 1;
     }
   }
@@ -2851,7 +2883,7 @@ function symbolScore(name, tokens, w) {
   let s = SYM_COVER * cov * (0.5 + 0.5 * Math.min(1, matched / Math.max(1, shortWords.length)));
   if (cov >= 0.999 && tokens.length >= 2)
     s += SYM_FULL;
-  if (shortWords.join(" ") === tokens.join(" "))
+  if (tokens.length >= 2 && shortWords.length === tokens.length && tokens.every((t) => shortWords.includes(t)))
     s += SYM_EXACT;
   return s;
 }

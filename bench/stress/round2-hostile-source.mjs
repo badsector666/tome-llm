@@ -67,9 +67,9 @@ const r = new Report("round 2: hostile source");
 const LIMIT_MS = timeLimit(Number(process.env.TOME_STRESS_LIMIT_MS ?? 8000));
 for (const name of Object.keys(CASES)) {
   const t0 = Date.now();
-  const p = spawnSync(process.execPath, ["--input-type=module", "-e", child, name], { timeout: 12000, encoding: "utf8", maxBuffer: 1 << 24 });
+  const p = spawnSync(process.execPath, ["--input-type=module", "-e", child, name], { timeout: timeLimit(12000), encoding: "utf8", maxBuffer: 1 << 24 });
   const wall = Date.now() - t0;
-  if (p.error || p.status !== 0) { r.check(false, `[${name}] ${p.error ? "HUNG (killed at 12s)" : "CRASHED"}`, (p.stderr || "").split("\n").find((l) => /Error|error/.test(l)) ?? ""); continue; }
+  if (p.error || p.status !== 0) { r.check(false, `[${name}] ${p.error ? "HUNG (killed at timeout)" : "CRASHED"}`, (p.stderr || "").split("\n").find((l) => /Error|error/.test(l)) ?? ""); continue; }
   const out = JSON.parse(p.stdout.trim().split("\n").pop());
   r.check(out.bad.length === 0, `[${name}] invalid output`, out.bad.join("; "));
   r.check(out.ms <= LIMIT_MS, `[${name}] too slow`, `${out.ms}ms`);
