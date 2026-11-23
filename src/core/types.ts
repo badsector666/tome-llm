@@ -30,6 +30,7 @@ export type Snapshot = {
   symbols: Record<string, SymbolLoc>; // "path:name" → loc
   imports: Record<string, string[]>; // path → imported paths
   docs?: Record<string, string>; // path → header comment + first doc lines of its symbols (ranking words)
+  projectModules?: Record<string, string>; // "cs:namespace"/"swift:module" → source dir, parsed at snapshot time
   stats: { files: number; symbols: number; bytes: number };
 };
 

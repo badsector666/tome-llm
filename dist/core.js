@@ -1794,10 +1794,8 @@ function indexOf(snap) {
   for (const [p, n] of Object.entries(snap.tree)) {
     if (n.kind !== "file")
       continue;
-    const cut = p.lastIndexOf("/");
-    const base = p.slice(cut + 1);
+    const cut = p.lastIndexOf("/"), base = p.slice(cut + 1), dir = cut < 0 ? "" : p.slice(0, cut);
     ix.byBase.set(base, [...ix.byBase.get(base) ?? [], p]);
-    const dir = cut < 0 ? "" : p.slice(0, cut);
     ix.dirs.set(dir, [...ix.dirs.get(dir) ?? [], p]);
   }
   indexes.set(snap.tree, ix);
@@ -1868,8 +1866,7 @@ var ns = (sep, exts) => (snap, from, spec) => {
   return null;
 };
 function goDir(snap, from, spec) {
-  const ix = indexOf(snap);
-  const parts = spec.split("/");
+  const ix = indexOf(snap), parts = spec.split("/");
   for (let n = 0;n < parts.length - (parts.length > 1 ? 0 : 1); n++) {
     const dir = parts.slice(n).join("/");
     const files = (ix.dirs.get(dir) ?? []).filter((p) => p.endsWith(".go") && !p.endsWith("_test.go") && p !== from).sort();
@@ -1908,12 +1905,30 @@ function rust(snap, from, spec) {
 }
 var JVM = (exts) => ({ extract: (s) => lines(s, /^\s*import\s+(?:static\s+)?([\w.]+)(?:\s+as\s+\w+)?\s*;?\s*$/), resolve: dotted(exts) });
 var INCLUDE = { extract: (s) => lines(s, /^\s*#\s*(?:include|import)\s+"([^"]+)"/), resolve: path([""]) };
-function moduleResolve(exts) {
+function moduleResolve(exts, key) {
   return (snap, from, spec) => {
     const parts = spec.toLowerCase().split(/[.:]/).filter(Boolean);
-    if (parts.length < 2)
+    if (!parts.length)
       return null;
     const [root, leaf] = [parts[0], parts[parts.length - 1]];
+    const dir = snap.projectModules?.[key + root]?.toLowerCase().replace(/\/$/, "");
+    if (dir !== undefined) {
+      const pre = dir ? dir + "/" : "";
+      let hit = null;
+      for (const p of Object.keys(snap.tree)) {
+        const lp = p.toLowerCase();
+        if (p === from || snap.tree[p]?.kind !== "file" || !exts.some((e) => lp.endsWith(e)) || !lp.startsWith(pre))
+          continue;
+        if (parts.length > 1 && !lp.slice(pre.length).replace(/\.[^./]+$/, "").split("/").includes(leaf))
+          continue;
+        if (!hit || common(p, from) > common(hit, from) || common(p, from) === common(hit, from) && p.length < hit.length)
+          hit = p;
+      }
+      if (hit)
+        return hit;
+    }
+    if (parts.length < 2)
+      return null;
     let best = null, bestScore = 0;
     for (const p of Object.keys(snap.tree)) {
       if (p === from || snap.tree[p]?.kind !== "file" || !exts.some((e) => p.endsWith(e)))
@@ -1930,8 +1945,8 @@ function moduleResolve(exts) {
     return best;
   };
 }
-var CSHARP = { extract: (s) => lines(s, /^\s*(?:global\s+)?using\s+(?:static\s+)?([\w.]+)\s*(?:=\s*([\w.]+))?\s*;?\s*$/, (m) => m[2] ?? m[1]), resolve: moduleResolve([".cs"]) };
-var SWIFT = { extract: (s) => lines(s, /^\s*import\s+(?:(?:typealias|struct|class|enum|protocol|let|var)\s+)?([\w.]+)/), resolve: moduleResolve([".swift"]) };
+var CSHARP = { extract: (s) => lines(s, /^\s*(?:global\s+)?using\s+(?:static\s+)?([\w.]+)\s*(?:=\s*([\w.]+))?\s*;?\s*$/, (m) => m[2] ?? m[1]), resolve: moduleResolve([".cs"], "cs:") };
+var SWIFT = { extract: (s) => lines(s, /^\s*import\s+(?:(?:typealias|struct|class|enum|protocol|let|var)\s+)?([\w.]+)/), resolve: moduleResolve([".swift"], "swift:") };
 var IMPORTS = {
   java: JVM([".java"]),
   kotlin: JVM([".kt", ".java"]),
@@ -3050,6 +3065,10 @@ function detect(root = process.cwd()) {
   };
 }
 
+// src/snapshot/build.ts
+import { readdirSync as readdirSync3 } from "fs";
+import { join as join7 } from "path";
+
 // src/extract/docs.ts
 var MAX_CHARS = 480;
 var MAX_HEADER_SCAN = 40;
@@ -3155,7 +3174,39 @@ function symbolsByPath(snap) {
 // src/snapshot/build.ts
 var MAX_SOURCE_BYTES = 2 * 1024 * 1024;
 var looksBinary = (text) => text.slice(0, 8000).includes("\x00");
-var SNAPSHOT_SCHEMA = 10;
+var MAX_PROJ = 32;
+function projectModules(root, tree) {
+  const out = {}, dirs = new Set([""]);
+  for (const p of Object.keys(tree))
+    if (p.endsWith(".cs"))
+      for (let d = p.slice(0, p.lastIndexOf("/"));d; d = d.slice(0, d.lastIndexOf("/")))
+        dirs.add(d);
+  const cs = [];
+  for (const d of [...dirs].sort()) {
+    try {
+      for (const e of readdirSync3(join7(root, d), { withFileTypes: true }))
+        if (e.isFile() && e.name.endsWith(".csproj"))
+          cs.push([d, e.name]);
+    } catch {}
+    if (cs.length >= MAX_PROJ)
+      break;
+  }
+  for (const [d, name] of cs.slice(0, MAX_PROJ)) {
+    const text = tryReadText(join7(root, d, name))?.slice(0, 65536) ?? "";
+    for (const m of text.matchAll(/<(RootNamespace|AssemblyName)>([^<]+)<\/\1>/g)) {
+      const k = "cs:" + m[2].trim().toLowerCase();
+      if (k.length > 3 && !out[k])
+        out[k] = d;
+    }
+  }
+  const sw = tryReadText(join7(root, "Package.swift"))?.slice(0, 65536) ?? "";
+  for (const m of sw.matchAll(/\.target\s*\(\s*name:\s*"([^"]+)"([\s\S]{0,200}?)\)/g)) {
+    const p = /path:\s*"([^"]+)"/.exec(m[2])?.[1] ?? `Sources/${m[1]}`;
+    out["swift:" + m[1].toLowerCase()] = p.replace(/^\.\//, "");
+  }
+  return { modules: out, files: [...cs.map(([d, n]) => [d, n].filter(Boolean).join("/")), ...sw ? ["Package.swift"] : []] };
+}
+var SNAPSHOT_SCHEMA = 11;
 function isCurrent(snap) {
   return !!snap && snap.schema === SNAPSHOT_SCHEMA;
 }
@@ -3231,6 +3282,9 @@ async function buildSnapshot(root, prev) {
     if (node.kind === "file" && !seen.has(p))
       changed.push(`${p} (deleted)`);
   }
+  const proj = projectModules(root, tree);
+  if (old && JSON.stringify(proj.modules) !== JSON.stringify(old.projectModules ?? {}))
+    changed.push(...proj.files);
   wireChildren(tree);
   const snap = {
     root,
@@ -3241,6 +3295,7 @@ async function buildSnapshot(root, prev) {
     symbols,
     imports,
     docs,
+    projectModules: proj.modules,
     stats: { files: fileHashes.length, symbols: Object.keys(symbols).length, bytes }
   };
   return { snap, changed };
@@ -3248,7 +3303,7 @@ async function buildSnapshot(root, prev) {
 
 // src/snapshot/housekeeping.ts
 import { writeFileSync as writeFileSync2, existsSync as existsSync6, readFileSync as readFileSync5, appendFileSync } from "fs";
-import { join as join7 } from "path";
+import { join as join8 } from "path";
 function writeHumanSummary(root, snap) {
   const top = Object.keys(snap.tree).filter((k) => !k.includes("/")).slice(0, 40).map((k) => `- ${k}${snap.tree[k].kind === "dir" ? "/" : ""}`);
   const lines2 = [
@@ -3262,11 +3317,11 @@ function writeHumanSummary(root, snap) {
     `## Top-level`,
     ...top
   ];
-  writeFileSync2(join7(getTomeDir(root), "SUMMARY.md"), lines2.join(`
+  writeFileSync2(join8(getTomeDir(root), "SUMMARY.md"), lines2.join(`
 `), "utf8");
 }
 function ensureGitignore(root) {
-  const gi = join7(root, ".gitignore");
+  const gi = join8(root, ".gitignore");
   if (!existsSync6(gi))
     return;
   if (readFileSync5(gi, "utf8").includes(".tome"))

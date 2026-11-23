@@ -12,18 +12,14 @@ function indexOf(snap: Snapshot): Index {
   ix = { byBase: new Map(), dirs: new Map() };
   for (const [p, n] of Object.entries(snap.tree)) {
     if (n.kind !== "file") continue;
-    const cut = p.lastIndexOf("/");
-    const base = p.slice(cut + 1);
+    const cut = p.lastIndexOf("/"), base = p.slice(cut + 1), dir = cut < 0 ? "" : p.slice(0, cut);
     ix.byBase.set(base, [...(ix.byBase.get(base) ?? []), p]);
-    const dir = cut < 0 ? "" : p.slice(0, cut);
     ix.dirs.set(dir, [...(ix.dirs.get(dir) ?? []), p]);
   }
   indexes.set(snap.tree, ix);
   return ix;
 }
-const dirOf = (p: string) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
-const common = (a: string, b: string) => { let k = 0; while (k < a.length && a[k] === b[k]) k++; return k; };
-const norm = (p: string) => { const out: string[] = []; for (const s of p.split("/")) { if (s === "..") out.pop(); else if (s && s !== ".") out.push(s); } return out.join("/"); };
+const dirOf = (p: string) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : ""), common = (a: string, b: string) => { let k = 0; while (k < a.length && a[k] === b[k]) k++; return k; }, norm = (p: string) => { const out: string[] = []; for (const s of p.split("/")) { if (s === "..") out.pop(); else if (s && s !== ".") out.push(s); } return out.join("/"); };
 
 /** File whose path ends with `rel` (+ one of exts); relative to `from`'s directory first, then anywhere (src/, lib/, include/ layouts), nearest to `from` winning. */
 function find(snap: Snapshot, from: string, rel: string, exts: string[], relative = true): string | null {
@@ -44,20 +40,11 @@ const lines = (src: string, re: RegExp, pick: (m: RegExpExecArray) => string | u
   return [...out];
 };
 
-const dotted = (exts: string[]) => (snap: Snapshot, from: string, spec: string) => {
-  const parts = spec.split(".");
-  for (let n = parts.length; n >= 2; n--) { const hit = find(snap, from, parts.slice(0, n).join("/"), exts, false); if (hit) return hit; }
-  return null;
-};
+const dotted = (exts: string[]) => (snap: Snapshot, from: string, spec: string) => { const parts = spec.split("."); for (let n = parts.length; n >= 2; n--) { const hit = find(snap, from, parts.slice(0, n).join("/"), exts, false); if (hit) return hit; } return null; };
 const path = (exts: string[]) => (snap: Snapshot, from: string, spec: string) => find(snap, from, spec.replace(/^\.\//, ""), exts);
-const ns = (sep: RegExp, exts: string[]) => (snap: Snapshot, from: string, spec: string) => {
-  const parts = spec.split(sep);
-  for (let n = 0; n < parts.length; n++) { const hit = find(snap, from, parts.slice(n).join("/"), exts, false); if (hit) return hit; }
-  return null;
-};
+const ns = (sep: RegExp, exts: string[]) => (snap: Snapshot, from: string, spec: string) => { const parts = spec.split(sep); for (let n = 0; n < parts.length; n++) { const hit = find(snap, from, parts.slice(n).join("/"), exts, false); if (hit) return hit; } return null; };
 function goDir(snap: Snapshot, from: string, spec: string): string | null {
-  const ix = indexOf(snap);
-  const parts = spec.split("/");
+  const ix = indexOf(snap), parts = spec.split("/");
   for (let n = 0; n < parts.length - (parts.length > 1 ? 0 : 1); n++) {
     const dir = parts.slice(n).join("/");
     const files = (ix.dirs.get(dir) ?? []).filter((p) => p.endsWith(".go") && !p.endsWith("_test.go") && p !== from).sort();
@@ -79,14 +66,26 @@ function rust(snap: Snapshot, from: string, spec: string): string | null {
   return null;
 }
 
-const JVM = (exts: string[]): Lang => ({ extract: (s) => lines(s, /^\s*import\s+(?:static\s+)?([\w.]+)(?:\s+as\s+\w+)?\s*;?\s*$/), resolve: dotted(exts) });
-const INCLUDE: Lang = { extract: (s) => lines(s, /^\s*#\s*(?:include|import)\s+"([^"]+)"/), resolve: path([""]) };
+const JVM = (exts: string[]): Lang => ({ extract: (s) => lines(s, /^\s*import\s+(?:static\s+)?([\w.]+)(?:\s+as\s+\w+)?\s*;?\s*$/), resolve: dotted(exts) }), INCLUDE: Lang = { extract: (s) => lines(s, /^\s*#\s*(?:include|import)\s+"([^"]+)"/), resolve: path([""]) };
 
 /** Namespace/module → file: the first segment must name a directory; a single segment is external. */
-function moduleResolve(exts: string[]): Lang["resolve"] {
+function moduleResolve(exts: string[], key: string): Lang["resolve"] {
   return (snap, from, spec) => {
     const parts = spec.toLowerCase().split(/[.:]/).filter(Boolean);
-    if (parts.length < 2) return null; const [root, leaf] = [parts[0], parts[parts.length - 1]];
+    if (!parts.length) return null; const [root, leaf] = [parts[0], parts[parts.length - 1]];
+    const dir = snap.projectModules?.[key + root]?.toLowerCase().replace(/\/$/, "");
+    if (dir !== undefined) {
+      const pre = dir ? dir + "/" : "";
+      let hit: string | null = null;
+      for (const p of Object.keys(snap.tree)) {
+        const lp = p.toLowerCase();
+        if (p === from || snap.tree[p]?.kind !== "file" || !exts.some((e) => lp.endsWith(e)) || !lp.startsWith(pre)) continue;
+        if (parts.length > 1 && !lp.slice(pre.length).replace(/\.[^./]+$/, "").split("/").includes(leaf)) continue;
+        if (!hit || common(p, from) > common(hit, from) || (common(p, from) === common(hit, from) && p.length < hit.length)) hit = p;
+      }
+      if (hit) return hit;
+    }
+    if (parts.length < 2) return null;
     let best: string | null = null, bestScore = 0;
     for (const p of Object.keys(snap.tree)) {
       if (p === from || snap.tree[p]?.kind !== "file" || !exts.some((e) => p.endsWith(e))) continue;
@@ -98,8 +97,7 @@ function moduleResolve(exts: string[]): Lang["resolve"] {
     return best;
   };
 }
-const CSHARP: Lang = { extract: (s) => lines(s, /^\s*(?:global\s+)?using\s+(?:static\s+)?([\w.]+)\s*(?:=\s*([\w.]+))?\s*;?\s*$/, (m) => m[2] ?? m[1]), resolve: moduleResolve([".cs"]) };
-const SWIFT: Lang = { extract: (s) => lines(s, /^\s*import\s+(?:(?:typealias|struct|class|enum|protocol|let|var)\s+)?([\w.]+)/), resolve: moduleResolve([".swift"]) };
+const CSHARP: Lang = { extract: (s) => lines(s, /^\s*(?:global\s+)?using\s+(?:static\s+)?([\w.]+)\s*(?:=\s*([\w.]+))?\s*;?\s*$/, (m) => m[2] ?? m[1]), resolve: moduleResolve([".cs"], "cs:") }, SWIFT: Lang = { extract: (s) => lines(s, /^\s*import\s+(?:(?:typealias|struct|class|enum|protocol|let|var)\s+)?([\w.]+)/), resolve: moduleResolve([".swift"], "swift:") };
 
 export const IMPORTS: Record<string, Lang> = {
   java: JVM([".java"]), kotlin: JVM([".kt", ".java"]),

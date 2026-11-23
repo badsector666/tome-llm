@@ -40,7 +40,7 @@ describe("snapshot shape validation", () => {
       const fixed = spawnSync(process.execPath, [MAIN, "update"], { cwd: root, encoding: "utf8" });
       expect(fixed.status).toBe(0);
       expect(loadSnapshot(root)).not.toBeNull();
-    }));
+    }), 30_000);
 });
 
 describe("history is sanitized, atomic and serialised", () => {

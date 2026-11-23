@@ -12,8 +12,8 @@ Tome extracts symbols (functions, classes, methods, types, constants), their exa
 | Rust | `.rs` | fns, structs/enums/unions/traits/aliases/consts, `impl` and trait methods; modules are transparent | `mod x;`, `use crate::/super::/self::` |
 | Java | `.java` | classes, interfaces, enums, records, annotation types (nested ones qualified), methods, constructors, `static final` fields, enum constants | `import a.b.C` → file |
 | Kotlin | `.kt .kts` | classes, interfaces, objects, functions (extension receivers dropped), `const val`, typealiases, enum entries; companions are transparent | `import a.b.C` → file |
-| C# | `.cs` | types, methods, properties (listed as members), `const` / `static readonly`, enum members, delegates; namespaces are transparent | `using` / `global using` / aliases → file by namespace path |
-| Swift | `.swift` | classes/structs/enums/protocols/actors, extensions (members owned by the extended type), funcs, inits, typealiases, enum cases | `import` → file by module path |
+| C# | `.cs` | types, methods, properties (listed as members), `const` / `static readonly`, enum members, delegates; namespaces are transparent | `using` / `global using` / aliases → file by `RootNamespace`/`AssemblyName` from `.csproj`, then path convention |
+| Swift | `.swift` | classes/structs/enums/protocols/actors, extensions (members owned by the extended type), funcs, inits, typealiases, enum cases | `import` → file by `Package.swift` target `path`, then path convention |
 | PHP | `.php .phtml` | classes, interfaces, traits, enums, functions, methods, class constants, enum cases; namespaces are transparent | `use`, `require`/`include` |
 | Ruby | `.rb .rake .gemspec` | classes/modules (`A::B` paths joined with `.`), `def` (incl. `self.`), constants | `require`, `require_relative` |
 | C / C++ | `.c .h .cc .cpp .cxx .hpp .hh .hxx .ipp` | functions and prototypes, methods (also out-of-line `A::f`), classes/structs/unions/enums and enumerators, typedefs/`using`, macros, `const` variables; namespaces and `extern "C"` are transparent | `#include "…"` |
@@ -50,8 +50,8 @@ Comments, strings and literals are masked per language before any scan (Rust raw
 ## Known limits
 
 - **C / C++**: template-heavy headers lose some members; `#if` branches that split one brace keep only the first branch.
-- **C#**: properties are reported as members without their accessors; namespace→file edges use path conventions, not `.csproj` namespaces.
-- **Swift**: module→file edges use path conventions (`Sources/Module/…`), not `Package.swift` targets.
+- **C#**: properties are reported as members without their accessors. Namespace→file edges use `.csproj` `RootNamespace`/`AssemblyName` when present, otherwise path conventions.
+- **Swift**: module→file edges use `Package.swift` target paths when present, otherwise path conventions (`Sources/Module/…`).
 - **Ruby**: `%w[]`/`%q{}` literals are masked; some nested heredoc forms can still desynchronise `end` matching; code that builds classes dynamically is invisible.
 
 - All languages: macro- or code-generated declarations are not seen.

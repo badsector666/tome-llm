@@ -122,7 +122,7 @@ bun run fuzz:quick     # 100 operations instead of 500
 
 Speed knobs: `TOME_FAST=1` skips heavy tests, `TOME_FUZZ_OPS=N` sets the fuzz count,
 `TOME_STRESS_QUICK=1` shrinks stress samples, `TOME_STRESS_JOBS=N` sets parallel rounds (default 2),
-and `TOME_STRESS_LIMIT_MS=N` raises the hostile-source time limit on slower machines.
+`TOME_STRESS_LIMIT_MS=N` raises the hostile-source time limit, and `TOME_STRESS_FOCUS_MS=N` raises the scale-round focus p50 limit on slower machines.
 
 ## Design rules enforced
 

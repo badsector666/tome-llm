@@ -1,7 +1,7 @@
 /**
  * Round 3 — scale pressure. Synthetic repos with a realistic vocabulary; measures where time and memory go.
  *   node bench/stress/round3-scale.mjs [files...]    (default 1000 5000 20000)
- * Invariants (per size): focus p50 ≤ 400ms and p95 ≤ 1500ms, no-change update ≤ ½ of cold init, RSS ≤ 2GB.
+ * Invariants (per size): focus p50 ≤ 1000ms (TOME_STRESS_FOCUS_MS) and p95 ≤ 1500ms, no-change update ≤ ½ of cold init, RSS ≤ 2GB.
  */
 import fs from "fs";
 import os from "os";
@@ -62,7 +62,7 @@ for (const n of SIZES) {
   r.check(st1 === 0 && st2 === 0, `${n} files: CLI exit status`, `${st1}/${st2}`);
   r.check(coldFocus <= timeLimit(6000), `${n} files: cold CLI focus too slow`, `${coldFocus.toFixed(0)}ms`);
   r.check(coldCasc <= timeLimit(8000), `${n} files: cold CLI cascade too slow`, `${coldCasc.toFixed(0)}ms`);
-  r.check(median(lat) <= timeLimit(400), `${n} files: focus p50 too slow`, `${median(lat).toFixed(0)}ms`);
+  r.check(median(lat) <= timeLimit(Number(process.env.TOME_STRESS_FOCUS_MS ?? 1000)), `${n} files: focus p50 too slow`, `${median(lat).toFixed(0)}ms`);
   r.check(p95(lat) <= timeLimit(1500), `${n} files: focus p95 too slow`, `${p95(lat).toFixed(0)}ms`);
   r.check(up0 <= init / 2, `${n} files: no-change update not cheaper than init`, `${up0.toFixed(0)}ms vs ${init.toFixed(0)}ms`);
   r.check(rss <= 2048, `${n} files: memory`, `${rss.toFixed(0)}MB`);

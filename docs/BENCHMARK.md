@@ -63,7 +63,7 @@ The "bogus" column (18) counts names from this repo's Go/Ruby/PHP/Rust graders u
 
 ## Robustness
 
-`bun run stress` runs 11 rounds (budgets, hostile source, scale to 20k files, concurrency and corruption, filesystem hostility, hostile CLI/MCP input, ranking properties, real-world JS/TS differential, incremental ≡ fresh, Python differential, diff-aware focus). All 11 pass on 1.7.0 (verified in `stress:quick` mode); see [bench/stress/README.md](../bench/stress/README.md) for what each round found. `bun test` has 383 tests; `bun run check-loc` enforces ≤100 effective lines per source file.
+`bun run stress` runs 11 rounds (budgets, hostile source, scale to 20k files, concurrency and corruption, filesystem hostility, hostile CLI/MCP input, ranking properties, real-world JS/TS differential, incremental ≡ fresh, Python differential, diff-aware focus). All 11 pass on 1.7.0 (full suite verified); see [bench/stress/README.md](../bench/stress/README.md) for what each round found. `bun test` has 383 tests; `bun run check-loc` enforces ≤100 effective lines per source file.
 
 ## Peer comparison
 

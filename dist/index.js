@@ -191,6 +191,10 @@ function detect(root = process.cwd()) {
     message: `Ready. Snapshot ${snap.hash.slice(0, 8)}\u2026 (${snap.stats?.files ?? 0} files)`
   };
 }
+// src/snapshot/build.ts
+import { readdirSync as readdirSync3 } from "fs";
+import { join as join5 } from "path";
+
 // src/snapshot/walk.ts
 import { readdirSync as readdirSync2, lstatSync, readFileSync as readFileSync2 } from "fs";
 import { join as join4, extname } from "path";
@@ -1996,10 +2000,8 @@ function indexOf(snap) {
   for (const [p, n] of Object.entries(snap.tree)) {
     if (n.kind !== "file")
       continue;
-    const cut = p.lastIndexOf("/");
-    const base = p.slice(cut + 1);
+    const cut = p.lastIndexOf("/"), base = p.slice(cut + 1), dir = cut < 0 ? "" : p.slice(0, cut);
     ix.byBase.set(base, [...ix.byBase.get(base) ?? [], p]);
-    const dir = cut < 0 ? "" : p.slice(0, cut);
     ix.dirs.set(dir, [...ix.dirs.get(dir) ?? [], p]);
   }
   indexes.set(snap.tree, ix);
@@ -2070,8 +2072,7 @@ var ns = (sep, exts) => (snap, from, spec) => {
   return null;
 };
 function goDir(snap, from, spec) {
-  const ix = indexOf(snap);
-  const parts = spec.split("/");
+  const ix = indexOf(snap), parts = spec.split("/");
   for (let n = 0;n < parts.length - (parts.length > 1 ? 0 : 1); n++) {
     const dir = parts.slice(n).join("/");
     const files = (ix.dirs.get(dir) ?? []).filter((p) => p.endsWith(".go") && !p.endsWith("_test.go") && p !== from).sort();
@@ -2110,12 +2111,30 @@ function rust(snap, from, spec) {
 }
 var JVM = (exts) => ({ extract: (s) => lines(s, /^\s*import\s+(?:static\s+)?([\w.]+)(?:\s+as\s+\w+)?\s*;?\s*$/), resolve: dotted(exts) });
 var INCLUDE = { extract: (s) => lines(s, /^\s*#\s*(?:include|import)\s+"([^"]+)"/), resolve: path([""]) };
-function moduleResolve(exts) {
+function moduleResolve(exts, key) {
   return (snap, from, spec) => {
     const parts = spec.toLowerCase().split(/[.:]/).filter(Boolean);
-    if (parts.length < 2)
+    if (!parts.length)
       return null;
     const [root, leaf] = [parts[0], parts[parts.length - 1]];
+    const dir = snap.projectModules?.[key + root]?.toLowerCase().replace(/\/$/, "");
+    if (dir !== undefined) {
+      const pre = dir ? dir + "/" : "";
+      let hit = null;
+      for (const p of Object.keys(snap.tree)) {
+        const lp = p.toLowerCase();
+        if (p === from || snap.tree[p]?.kind !== "file" || !exts.some((e) => lp.endsWith(e)) || !lp.startsWith(pre))
+          continue;
+        if (parts.length > 1 && !lp.slice(pre.length).replace(/\.[^./]+$/, "").split("/").includes(leaf))
+          continue;
+        if (!hit || common(p, from) > common(hit, from) || common(p, from) === common(hit, from) && p.length < hit.length)
+          hit = p;
+      }
+      if (hit)
+        return hit;
+    }
+    if (parts.length < 2)
+      return null;
     let best = null, bestScore = 0;
     for (const p of Object.keys(snap.tree)) {
       if (p === from || snap.tree[p]?.kind !== "file" || !exts.some((e) => p.endsWith(e)))
@@ -2132,8 +2151,8 @@ function moduleResolve(exts) {
     return best;
   };
 }
-var CSHARP = { extract: (s) => lines(s, /^\s*(?:global\s+)?using\s+(?:static\s+)?([\w.]+)\s*(?:=\s*([\w.]+))?\s*;?\s*$/, (m) => m[2] ?? m[1]), resolve: moduleResolve([".cs"]) };
-var SWIFT = { extract: (s) => lines(s, /^\s*import\s+(?:(?:typealias|struct|class|enum|protocol|let|var)\s+)?([\w.]+)/), resolve: moduleResolve([".swift"]) };
+var CSHARP = { extract: (s) => lines(s, /^\s*(?:global\s+)?using\s+(?:static\s+)?([\w.]+)\s*(?:=\s*([\w.]+))?\s*;?\s*$/, (m) => m[2] ?? m[1]), resolve: moduleResolve([".cs"], "cs:") };
+var SWIFT = { extract: (s) => lines(s, /^\s*import\s+(?:(?:typealias|struct|class|enum|protocol|let|var)\s+)?([\w.]+)/), resolve: moduleResolve([".swift"], "swift:") };
 var IMPORTS = {
   java: JVM([".java"]),
   kotlin: JVM([".kt", ".java"]),
@@ -2378,7 +2397,39 @@ function symbolsByPath(snap) {
 // src/snapshot/build.ts
 var MAX_SOURCE_BYTES = 2 * 1024 * 1024;
 var looksBinary = (text) => text.slice(0, 8000).includes("\x00");
-var SNAPSHOT_SCHEMA = 10;
+var MAX_PROJ = 32;
+function projectModules(root, tree) {
+  const out = {}, dirs = new Set([""]);
+  for (const p of Object.keys(tree))
+    if (p.endsWith(".cs"))
+      for (let d = p.slice(0, p.lastIndexOf("/"));d; d = d.slice(0, d.lastIndexOf("/")))
+        dirs.add(d);
+  const cs = [];
+  for (const d of [...dirs].sort()) {
+    try {
+      for (const e of readdirSync3(join5(root, d), { withFileTypes: true }))
+        if (e.isFile() && e.name.endsWith(".csproj"))
+          cs.push([d, e.name]);
+    } catch {}
+    if (cs.length >= MAX_PROJ)
+      break;
+  }
+  for (const [d, name] of cs.slice(0, MAX_PROJ)) {
+    const text = tryReadText(join5(root, d, name))?.slice(0, 65536) ?? "";
+    for (const m of text.matchAll(/<(RootNamespace|AssemblyName)>([^<]+)<\/\1>/g)) {
+      const k = "cs:" + m[2].trim().toLowerCase();
+      if (k.length > 3 && !out[k])
+        out[k] = d;
+    }
+  }
+  const sw = tryReadText(join5(root, "Package.swift"))?.slice(0, 65536) ?? "";
+  for (const m of sw.matchAll(/\.target\s*\(\s*name:\s*"([^"]+)"([\s\S]{0,200}?)\)/g)) {
+    const p = /path:\s*"([^"]+)"/.exec(m[2])?.[1] ?? `Sources/${m[1]}`;
+    out["swift:" + m[1].toLowerCase()] = p.replace(/^\.\//, "");
+  }
+  return { modules: out, files: [...cs.map(([d, n]) => [d, n].filter(Boolean).join("/")), ...sw ? ["Package.swift"] : []] };
+}
+var SNAPSHOT_SCHEMA = 11;
 function isCurrent(snap) {
   return !!snap && snap.schema === SNAPSHOT_SCHEMA;
 }
@@ -2454,6 +2505,9 @@ async function buildSnapshot(root, prev) {
     if (node.kind === "file" && !seen.has(p))
       changed.push(`${p} (deleted)`);
   }
+  const proj = projectModules(root, tree);
+  if (old && JSON.stringify(proj.modules) !== JSON.stringify(old.projectModules ?? {}))
+    changed.push(...proj.files);
   wireChildren(tree);
   const snap = {
     root,
@@ -2464,6 +2518,7 @@ async function buildSnapshot(root, prev) {
     symbols,
     imports,
     docs,
+    projectModules: proj.modules,
     stats: { files: fileHashes.length, symbols: Object.keys(symbols).length, bytes }
   };
   return { snap, changed };
@@ -2471,7 +2526,7 @@ async function buildSnapshot(root, prev) {
 
 // src/snapshot/housekeeping.ts
 import { writeFileSync as writeFileSync2, existsSync as existsSync4, readFileSync as readFileSync3, appendFileSync } from "fs";
-import { join as join5 } from "path";
+import { join as join6 } from "path";
 function writeHumanSummary(root, snap) {
   const top = Object.keys(snap.tree).filter((k) => !k.includes("/")).slice(0, 40).map((k) => `- ${k}${snap.tree[k].kind === "dir" ? "/" : ""}`);
   const lines2 = [
@@ -2485,11 +2540,11 @@ function writeHumanSummary(root, snap) {
     `## Top-level`,
     ...top
   ];
-  writeFileSync2(join5(getTomeDir(root), "SUMMARY.md"), lines2.join(`
+  writeFileSync2(join6(getTomeDir(root), "SUMMARY.md"), lines2.join(`
 `), "utf8");
 }
 function ensureGitignore(root) {
-  const gi = join5(root, ".gitignore");
+  const gi = join6(root, ".gitignore");
   if (!existsSync4(gi))
     return;
   if (readFileSync3(gi, "utf8").includes(".tome"))
@@ -3001,7 +3056,7 @@ function rankPaths(snap, query, seed = [], recent = []) {
 }
 
 // src/core/pack.ts
-import { join as join6 } from "path";
+import { join as join7 } from "path";
 
 // src/extract/skeleton.ts
 function skeletonParts(path2, content) {
@@ -3067,7 +3122,7 @@ function packContext(root, snap, focus, budget, header2, query, scores) {
   for (const p of focus) {
     if (snap.tree[p]?.kind !== "file")
       continue;
-    const { imports, entries } = skeletonParts(p, readText(join6(root, p)));
+    const { imports, entries } = skeletonParts(p, readText(join7(root, p)));
     if (!imports && !entries.length) {
       note(p, 0, false, "empty-skeleton");
       continue;
@@ -3122,7 +3177,7 @@ function fullSkeletonExport(root, snap, paths, room, heading = "## full-skeleton
   for (const p of paths) {
     if (snap.tree[p]?.kind !== "file")
       continue;
-    const { imports, entries } = skeletonParts(p, readText(join6(root, p)));
+    const { imports, entries } = skeletonParts(p, readText(join7(root, p)));
     if (!imports && !entries.length)
       continue;
     const body2 = [...imports ? [`i:${imports}`] : [], ...entries.map((e) => e.sig)].join(`
@@ -3143,7 +3198,7 @@ ${blocks.join(`
 
 // src/core/history.ts
 import { existsSync as existsSync5, readFileSync as readFileSync4 } from "fs";
-import { join as join7 } from "path";
+import { join as join8 } from "path";
 var HIST = "history.json";
 var MAX = 12;
 function sanitize(raw) {
@@ -3165,7 +3220,7 @@ function sanitize(raw) {
   return out.slice(-MAX);
 }
 function loadHistory(root = process.cwd()) {
-  const p = join7(getTomeDir(root), HIST);
+  const p = join8(getTomeDir(root), HIST);
   if (!existsSync5(p))
     return [];
   try {
@@ -3176,9 +3231,9 @@ function loadHistory(root = process.cwd()) {
 }
 function pushHistory(root, entry) {
   const dir = getTomeDir(root);
-  return withLock(join7(dir, "history.lock"), () => {
+  return withLock(join8(dir, "history.lock"), () => {
     const next = [...loadHistory(root), entry].slice(-MAX);
-    writeAtomic(join7(dir, HIST), JSON.stringify(next));
+    writeAtomic(join8(dir, HIST), JSON.stringify(next));
     return next;
   });
 }
@@ -3494,7 +3549,7 @@ function gitShow(root, rev, path2) {
 }
 
 // src/core/diff-analyze.ts
-import { join as join8 } from "path";
+import { join as join9 } from "path";
 
 // src/core/diff-symbols.ts
 var overlap = (s, hunks) => hunks.reduce((n, [a, b]) => n + Math.max(0, Math.min(s.end, b) - Math.max(s.start, a) + 1), 0);
@@ -3528,7 +3583,7 @@ function analyze(root, gd) {
         const old = gitShow(root, gd.rev, f.path);
         c.removedNames = old ? extractSymbolsFor(f.path, old).map((s) => s.name).slice(0, 12) : [];
       } else {
-        const text = tryReadText(join8(root, f.path));
+        const text = tryReadText(join9(root, f.path));
         if (text !== null) {
           const syms = extractSymbolsFor(f.path, text);
           if (f.untracked) {
@@ -3547,7 +3602,7 @@ function analyze(root, gd) {
 }
 
 // src/core/impact.ts
-import { join as join9 } from "path";
+import { join as join10 } from "path";
 var MAX_READS = 40;
 var TEST_RE = /(^|\/)(tests?|__tests__|specs?)\/|[._-](test|spec)\.[a-z]+$|(^|\/)test_[^/]*$|_test\.[a-z]+$/i;
 var reverseCache = new WeakMap;
@@ -3586,7 +3641,7 @@ function impactOf(root, snap, changed, skip, max = 12) {
         if (!c.names.length)
           continue;
         if (!text.has(imp) && text.size < MAX_READS)
-          text.set(imp, tryReadText(join9(root, imp)) ?? "");
+          text.set(imp, tryReadText(join10(root, imp)) ?? "");
         const body2 = text.get(imp) ?? "";
         for (const n of c.names)
           if (!entry.uses.includes(n) && new RegExp(`(?<![\\w$])${esc(n)}(?![\\w$])`).test(body2))
@@ -3870,7 +3925,7 @@ function formatCampaignReceipt(r) {
 }
 // src/agents/write.ts
 import { lstatSync as lstatSync2, readFileSync as readFileSync7, realpathSync as realpathSync2, statSync as statSync4, chmodSync } from "fs";
-import { join as join11, relative as relative2, isAbsolute as isAbsolute2 } from "path";
+import { join as join12, relative as relative2, isAbsolute as isAbsolute2 } from "path";
 
 // src/agents/merge.ts
 var BEGIN = "<!-- tome:begin -->";
@@ -3943,7 +3998,7 @@ function mergeBlock(existing, body2, header2 = "") {
 
 // src/agents/render.ts
 import { existsSync as existsSync7, readFileSync as readFileSync6 } from "fs";
-import { join as join10, extname as extname2 } from "path";
+import { join as join11, extname as extname2 } from "path";
 
 // src/adapters/mcp/definitions-lane.ts
 var str = { type: "string" };
@@ -4090,7 +4145,7 @@ var SCRIPTS = ["test", "build", "lint", "typecheck", "check", "dev", "start"];
 var RUNNERS = [["bun.lockb", "bun"], ["bun.lock", "bun"], ["pnpm-lock.yaml", "pnpm"], ["yarn.lock", "yarn"]];
 function readPackage(root) {
   try {
-    const p = JSON.parse(readFileSync6(join10(root, "package.json"), "utf8"));
+    const p = JSON.parse(readFileSync6(join11(root, "package.json"), "utf8"));
     return p && typeof p === "object" && !Array.isArray(p) ? p : {};
   } catch {
     return {};
@@ -4115,7 +4170,7 @@ function projectInfo(root) {
   const bin = typeof pkg.bin === "string" ? [pkg.bin] : pkg.bin && typeof pkg.bin === "object" ? Object.values(pkg.bin).map(str3) : [];
   const entry = [...bin, str3(pkg.main)].filter(Boolean).slice(0, 4);
   const first = (scripts[0]?.[1] ?? "").split(" ")[0];
-  const runner = RUNNERS.find(([f]) => existsSync7(join10(root, f)))?.[1] ?? (["bun", "pnpm", "yarn"].includes(first) ? first : "npm");
+  const runner = RUNNERS.find(([f]) => existsSync7(join11(root, f)))?.[1] ?? (["bun", "pnpm", "yarn"].includes(first) ? first : "npm");
   return { name: str3(pkg.name) || root.split("/").filter(Boolean).pop() || "project", description: str3(pkg.description), dirs, scripts, runner, entry };
 }
 function renderAgents(i) {
@@ -4156,7 +4211,7 @@ function writeGuides(root, opts = {}) {
   ];
   const results = [];
   for (const [file, body2, header2] of targets) {
-    const path2 = join11(root, file);
+    const path2 = join12(root, file);
     let target = path2;
     let existing = null;
     let mode = null;
@@ -4291,10 +4346,10 @@ var LANES = {
 
 // src/lane/choices.ts
 import { readFileSync as readFileSync8 } from "fs";
-import { join as join12 } from "path";
+import { join as join13 } from "path";
 var LETTERS = ["A", "B", "C"];
 var TTL_MS = 6 * 3600000;
-var file = (root) => join12(getTomeDir(root), "lane.json");
+var file = (root) => join13(getTomeDir(root), "lane.json");
 var session = () => process.env.TOME_SESSION ?? `ppid${process.ppid}`;
 function load(root) {
   try {
@@ -4511,24 +4566,24 @@ function syntaxError(path2, text) {
 import { spawnSync as spawnSync2 } from "child_process";
 import { mkdtempSync, writeFileSync as writeFileSync3, rmSync as rmSync2 } from "fs";
 import { tmpdir } from "os";
-import { basename as basename2, extname as extname5, join as join13 } from "path";
+import { basename as basename2, extname as extname5, join as join14 } from "path";
 var SYNTAX = /expected|unexpected|unclosed|unterminated|illegal start|not a statement|reached end of file|unmatched|invalid token|stray|parse error|syntax error|unknown start of token|mismatched/i;
 var C = (std, lang) => ["gcc", ["-fsyntax-only", "-x", lang, ...std ? [std] : [], "-w"]];
 var TOOL = {
-  ".java": (f) => ["javac", ["-proc:none", "-Xmaxerrs", "500", "-d", join13(f, ".."), f]],
+  ".java": (f) => ["javac", ["-proc:none", "-Xmaxerrs", "500", "-d", join14(f, ".."), f]],
   ".c": (f) => [C("", "c")[0], [...C("", "c")[1], f]],
   ".cc": (f) => ["g++", ["-fsyntax-only", "-w", f]],
   ".cpp": (f) => ["g++", ["-fsyntax-only", "-w", f]],
-  ".rs": (f) => ["rustc", ["--emit=metadata", "--crate-type=lib", "--out-dir", join13(f, ".."), f]],
+  ".rs": (f) => ["rustc", ["--emit=metadata", "--crate-type=lib", "--out-dir", join14(f, ".."), f]],
   ".php": (f) => ["php", ["-l", f]]
 };
 function syntaxErrorCount(path2, text) {
   const ext = extname5(path2).toLowerCase(), tool = TOOL[ext];
   if (!tool)
     return null;
-  const dir = mkdtempSync(join13(tmpdir(), "tome-syn-"));
+  const dir = mkdtempSync(join14(tmpdir(), "tome-syn-"));
   try {
-    const file2 = join13(dir, basename2(path2));
+    const file2 = join14(dir, basename2(path2));
     writeFileSync3(file2, text);
     const [cmd, args] = tool(file2);
     const r = spawnSync2(cmd, args, { encoding: "utf8", timeout: 1e4 });
@@ -4685,7 +4740,7 @@ function replaceText(root, path2, old, repl, force = false) {
 }
 // src/ops/refs.ts
 import { readFileSync as readFileSync11 } from "fs";
-import { join as join14 } from "path";
+import { join as join15 } from "path";
 
 // src/ops/shadow.ts
 import { extname as extname7 } from "path";
@@ -4926,7 +4981,7 @@ function scanRefs(root, name, all = false) {
       continue;
     let text;
     try {
-      text = readFileSync11(join14(root, path2), "utf8");
+      text = readFileSync11(join15(root, path2), "utf8");
     } catch {
       continue;
     }
@@ -5017,7 +5072,7 @@ function symbolAt(root, line) {
 
 // src/ops/detect-script.ts
 import { existsSync as existsSync8, readFileSync as readFileSync12 } from "fs";
-import { join as join15 } from "path";
+import { join as join16 } from "path";
 var ECO = [
   { file: ["Cargo.toml"], name: "cargo", cmds: { test: ["cargo", "test", "-q"], check: ["cargo", "check"], typecheck: ["cargo", "check"], lint: ["cargo", "clippy"], build: ["cargo", "build"] } },
   { file: ["go.mod"], name: "go", cmds: { test: ["go", "test", "./..."], check: ["go", "vet", "./..."], typecheck: ["go", "vet", "./..."], lint: ["go", "vet", "./..."], build: ["go", "build", "./..."] } },
@@ -5031,14 +5086,14 @@ var json = (p) => {
   }
 };
 function commandFor(root, script, runner) {
-  if (json(join15(root, "package.json")).scripts?.[script])
+  if (json(join16(root, "package.json")).scripts?.[script])
     return { cmd: runner, args: ["run", script], via: "package.json" };
   try {
-    if (new RegExp(`^${script}\\s*:`, "m").test(readFileSync12(join15(root, "Makefile"), "utf8")))
+    if (new RegExp(`^${script}\\s*:`, "m").test(readFileSync12(join16(root, "Makefile"), "utf8")))
       return { cmd: "make", args: [script], via: "Makefile" };
   } catch {}
   for (const e of ECO)
-    if (e.cmds[script] && e.file.some((f) => existsSync8(join15(root, f))))
+    if (e.cmds[script] && e.file.some((f) => existsSync8(join16(root, f))))
       return { cmd: e.cmds[script][0], args: e.cmds[script].slice(1), via: e.name };
   return null;
 }
@@ -5095,10 +5150,10 @@ ${v.text}`, path2);
 }
 // src/ops/rename.ts
 import { readFileSync as readFileSync14 } from "fs";
-import { join as join16 } from "path";
+import { join as join17 } from "path";
 function definedAt(root, name) {
   return (scanRefs(root, name, true) ?? []).flatMap((f) => {
-    const syms = extractSymbolsFor(f.path, readFileSync14(join16(root, f.path), "utf8"));
+    const syms = extractSymbolsFor(f.path, readFileSync14(join17(root, f.path), "utf8"));
     return syms.filter((s) => memberName(s.name) === name).map((s) => `${f.path}:${s.start}`);
   });
 }
@@ -5124,20 +5179,20 @@ function renameSymbol(root, from, to, apply = false, all = false) {
   const before = new Map;
   try {
     for (const f of files) {
-      const text = readFileSync14(join16(root, f.path), "utf8");
+      const text = readFileSync14(join17(root, f.path), "utf8");
       before.set(f.path, text);
-      save(join16(root, f.path), rewriteFile(f.path, text, old, to, all));
+      save(join17(root, f.path), rewriteFile(f.path, text, old, to, all));
     }
   } catch (e) {
     for (const [p, t] of before)
-      save(join16(root, p), t);
+      save(join17(root, p), t);
     return fail(`rolled back: ${e?.code ?? "write failed"}; nothing changed`);
   }
   return { ok: true, text: `ok rename ${old}\u2192${to} ${where}` };
 }
 // src/ops/batch.ts
 import { readFileSync as readFileSync15, existsSync as existsSync9 } from "fs";
-import { join as join17 } from "path";
+import { join as join18 } from "path";
 var MAX_OPS = 50;
 var s = (x) => typeof x === "string" ? x : "";
 function touched(root, o) {
@@ -5169,12 +5224,12 @@ function runBatch(root, ops) {
   const acks = [];
   for (const [i, o] of ops.entries()) {
     for (const p of touched(root, o))
-      if (p && !backup.has(p) && existsSync9(join17(root, p)))
-        backup.set(p, readFileSync15(join17(root, p), "utf8"));
+      if (p && !backup.has(p) && existsSync9(join18(root, p)))
+        backup.set(p, readFileSync15(join18(root, p), "utf8"));
     const r = one(root, o ?? {});
     if (!r.ok) {
       for (const [p, t] of backup)
-        save(join17(root, p), t);
+        save(join18(root, p), t);
       return fail(`rolled back: op ${i + 1} (${s(o?.op)}) failed: ${r.text}; nothing changed`);
     }
     acks.push(r.text);
@@ -5184,13 +5239,13 @@ function runBatch(root, ops) {
 }
 // src/hooks/pretool.ts
 import { existsSync as existsSync10, readFileSync as readFileSync17 } from "fs";
-import { isAbsolute as isAbsolute4, join as join19, relative as relative4 } from "path";
+import { isAbsolute as isAbsolute4, join as join20, relative as relative4 } from "path";
 
 // src/stats/log.ts
 import { appendFileSync as appendFileSync2, readFileSync as readFileSync16, statSync as statSync7 } from "fs";
-import { join as join18 } from "path";
+import { join as join19 } from "path";
 var MAX_BYTES2 = 1e6;
-var statsFile = (root) => join18(getTomeDir(root), "stats.jsonl");
+var statsFile = (root) => join19(getTomeDir(root), "stats.jsonl");
 function logCall(root, tool, args, result) {
   try {
     const out = typeof result === "string" ? result : JSON.stringify(result);
@@ -5230,7 +5285,7 @@ function decide(p, env = process.env) {
   const file2 = p.tool_input?.file_path;
   if (!file2 || p.tool_name !== "Write" && p.tool_name !== "Read")
     return ALLOW;
-  const abs = isAbsolute4(file2) ? file2 : join19(p.cwd ?? process.cwd(), file2);
+  const abs = isAbsolute4(file2) ? file2 : join20(p.cwd ?? process.cwd(), file2);
   if (!existsSync10(abs))
     return ALLOW;
   let tokens;
@@ -5249,7 +5304,7 @@ function decide(p, env = process.env) {
 }
 // src/hooks/install.ts
 import { existsSync as existsSync11, readFileSync as readFileSync18 } from "fs";
-import { dirname as dirname2, join as join20, resolve as resolve3 } from "path";
+import { dirname as dirname2, join as join21, resolve as resolve3 } from "path";
 import { fileURLToPath } from "url";
 var EVENTS = [
   ["PreToolUse", "Write|Read", "pretool"],
@@ -5259,7 +5314,7 @@ var EVENTS = [
 ];
 var SELF = fileURLToPath(import.meta.url);
 var HERE = dirname2(SELF);
-var MAIN = /\.ts$/.test(SELF) ? resolve3(HERE, "../cli/main.ts") : existsSync11(join20(HERE, "cli.js")) ? join20(HERE, "cli.js") : SELF;
+var MAIN = /\.ts$/.test(SELF) ? resolve3(HERE, "../cli/main.ts") : existsSync11(join21(HERE, "cli.js")) ? join21(HERE, "cli.js") : SELF;
 var hookCommand = (sub = "pretool") => `${process.execPath} ${JSON.stringify(MAIN)} hook ${sub}`;
 function readSettings(file2) {
   if (!existsSync11(file2))

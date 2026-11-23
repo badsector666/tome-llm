@@ -8,7 +8,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const dist = join(root, "dist");
 const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 
-rmSync(dist, { recursive: true, force: true });
+// Windows can hold a lock on dist/ (editor watchers); overwriting the six known outputs is enough.
+try { rmSync(dist, { recursive: true, force: true }); } catch (e) { if (e?.code !== "EBUSY" && e?.code !== "EPERM") throw e; }
 mkdirSync(dist, { recursive: true });
 
 const build = (entry, outfile) => {
