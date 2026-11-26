@@ -1,5 +1,0 @@
-Touch this file to run the full benchmark workflow on CI.
-Run with all peers installed.
-Show missed shapes.
-Run with fixed peer APIs.
-Fix python lookup.

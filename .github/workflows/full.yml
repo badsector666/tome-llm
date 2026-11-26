@@ -1,9 +1,7 @@
 name: Full benchmarks
 
 on:
-  push:
-    paths:
-      - bench/full-trigger.txt
+  workflow_dispatch:
 
 jobs:
   benches:
