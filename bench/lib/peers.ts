@@ -203,9 +203,9 @@ export function runRepomix(root: string): PeerResult {
 export function runMcpCodebaseIndex(root: string): PeerResult {
   const t0 = performance.now();
   const bin = which("mcp-codebase-index") || which("codebase-index");
+  const py = which("python3") || which("python");
   if (!bin) {
     // try python -m
-    const py = which("python3") || which("python");
     if (!py) {
       return {
         tool: "mcp-codebase-index",
