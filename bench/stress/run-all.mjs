@@ -58,7 +58,7 @@ async function worker() {
     });
     const lines = p.out.split("\n");
     const summary = lines.find((l) => /checks?, \d+ violation/.test(l)) ?? "(no summary: crashed?)";
-    const details = lines.filter((l) => /^\s+✗/.test(l)).slice(0, 2).join(" | ");
+    const details = lines.filter((l) => /^\s+✗|^\s+\d+×/.test(l)).slice(0, 4).join(" | ");
     const crash = p.status === 0 ? "" : lines.filter((l) => /error|Error|not found|No such/.test(l)).slice(0, 3).join(" | ");
     results[i] = { name, ok: p.status === 0, secs: ((Date.now() - t) / 1000).toFixed(0), summary: (summary + (details ? "  " + details : "") + (crash ? "  " + crash : "")).replace(/^\[.*?\]\s*/, "") };
   }

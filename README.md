@@ -2,7 +2,7 @@
 
 **A zero-dependency tool that gives any LLM a precise position in a codebase with the smallest possible token budget.**
 
-Tome is a tool, never a project dependency. It keeps a snapshot in `.tome/` (auto-gitignored), ranks files and symbols for a task, and hands back only what fits a hard token budget. It also cuts the model's **output and thinking** tokens with deterministic rails (see [docs/RAILS.md](docs/RAILS.md)), so weak or low-effort models can rely on tooling instead of instructions.
+Tome is a tool, not a runtime dependency of the code you ship. It keeps a snapshot in `.tome/` (auto-gitignored), ranks files and symbols for a task, and hands back only what fits a hard token budget. It also cuts the model's **output and thinking** tokens with deterministic rails (see [docs/RAILS.md](docs/RAILS.md)), so weak or low-effort models can rely on tooling instead of instructions.
 
 Supported languages (symbols, exact line ranges, import edges): JavaScript/TypeScript, Python, Go, Rust, Java, Kotlin, C#, Swift, PHP, Ruby, C/C++, Scala, Dart, Lua, Shell, Zig, Elixir, Erlang, Haskell, OCaml, Julia, R, Perl, SQL, Protobuf, Terraform, Objective-C. See [docs/LANGUAGES.md](docs/LANGUAGES.md) and [docs/BENCHMARK.md](docs/BENCHMARK.md).
 
@@ -130,15 +130,6 @@ Package test scripts run files with 4 parallel workers and a 60s per-test timeou
 Speed knobs: `TOME_FAST=1` skips heavy tests, `TOME_FUZZ_OPS=N` sets the fuzz count,
 `TOME_STRESS_TINY=1` runs the fast stress smoke, `TOME_STRESS_QUICK=1` shrinks stress samples, `TOME_STRESS_JOBS=N` sets parallel rounds (default 2),
 `TOME_STRESS_LIMIT_MS=N` raises the hostile-source time limit, and `TOME_STRESS_FOCUS_MS=N` raises the scale-round focus p50 limit on slower machines.
-
-## Design rules enforced
-
-1. O(1) after bootstrap
-2. Pareto + compound
-3. Strict granular files (≤100 effective lines)
-4. Auto everything (init, update, detect, gitignore, tests, optional human summary)
-5. Agnostic / isomorphic core
-6. Zero dependencies
 
 ## License
 

@@ -1,0 +1,45 @@
+name: Full benchmarks
+
+on:
+  workflow_dispatch:
+
+jobs:
+  benches:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: Oracle toolchain
+        run: npm install -g typescript@5
+      - name: Peer tools (best effort)
+        continue-on-error: true
+        run: |
+          npm install -g repomix
+          pip install --quiet "mcp-codebase-index[mcp]" || true
+          pip install --quiet tzero-mcp || true
+          curl -fsSL https://raw.githubusercontent.com/DeusData/codebase-memory-mcp/main/install.sh | bash || true
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: AST oracle matrix
+        timeout-minutes: 10
+        run: bun run bench:oracle:full
+      - name: Peer comparison
+        timeout-minutes: 10
+        env:
+          CBM_INDEX: "1"
+        run: bun run bench:full
+      - name: Language accuracy
+        timeout-minutes: 15
+        run: bun run bench:lang:full
+      - name: Stress rounds
+        timeout-minutes: 15
+        run: bun run stress:full
+      - name: Collect results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-results
+          path: bench/results/
+          if-no-files-found: warn
