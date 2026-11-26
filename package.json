@@ -43,6 +43,9 @@
     "bench:lang": "N=100 LANGS='csharp kotlin swift scala dart lua shell zig elixir haskell' bash bench/oracle/lang/run-all.sh",
     "bench:lang:full": "bash bench/oracle/lang/run-all.sh"
   },
+  "devDependencies": {
+    "@types/bun": "^1.4.5"
+  },
   "engines": {
     "bun": ">=1.0.0"
   },

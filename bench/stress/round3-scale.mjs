@@ -14,7 +14,10 @@ const sizes = process.argv.slice(2).map(Number).filter(Boolean);
 const SIZES = sizes.length ? sizes : [1000, 5000, 20000];
 const VERBS = ["get", "set", "parse", "build", "load", "save", "render", "handle", "resolve", "create", "update", "remove", "validate", "format", "compute"];
 const NOUNS = ["user", "order", "invoice", "token", "cache", "session", "route", "config", "stream", "buffer", "schema", "query", "event", "queue", "plugin", "report"];
-const rnd = (seed) => () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+const rnd = (seed) => () => {
+  seed = (seed * 1664525 + 1013904223) >>> 0;
+  return seed / 4294967296;
+};
 
 function makeRepo(n) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), `tome-scale-${n}-`));
