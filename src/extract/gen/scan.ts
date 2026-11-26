@@ -65,16 +65,17 @@ export function scanDecls(path: string, content: string, spec: Spec): SymbolLoc[
       };
       let found = find(line), from = i, hl = i; // name line / header-scan line (joined matches can spill)
       let col = found ? found.r[0].length : 0;
-      let h: Pos & { brace: boolean } = { line: i, col: 0, brace: false }, close: Pos | null = null;
+      let h: Pos & { brace: boolean } = { line: i, col: 0, brace: false };
+      const state: { close: Pos | null } = { close: null };
       const place = () => {
         const hit = found!.hit, text0 = hl > i ? text(hl) : line;
         h = hit.paren ? { line: i, col: line.lastIndexOf("(", col), brace: true } : header(m, hl, "({".includes(text0[col - 1]) ? col - 1 : col, hi, spec.cont, work); // a `(` or `{` the rule consumed still counts
-        close = h.brace ? (hit.paren ? matchBrace(m, h.line, h.col, work, "(", ")") : exprEnd(m, from, h, hi, work)) : null;
-        if (h.brace && !close && hit.open) close = { line: hi, col: m[hi].length }; // braces split across #if branches: scan the body to the end of this region
+        state.close = h.brace ? (hit.paren ? matchBrace(m, h.line, h.col, work, "(", ")") : exprEnd(m, from, h, hi, work)) : null;
+        if (h.brace && !state.close && hit.open) state.close = { line: hi, col: m[hi].length }; // braces split across #if branches: scan the body to the end of this region
       };
       if (found) {
         place();
-        while (found && found.hit.needBody && !close) { dead.add(found.rule); found = find(line); col = found ? found.r[0].length : 0; if (found) place(); }
+        while (found && found.hit.needBody && !state.close) { dead.add(found.rule); found = find(line); col = found ? found.r[0].length : 0; if (found) place(); }
       }
       if (!found && spec.join && !/[;{}]\s*$/.test(line)) {
         let n = i + 1; while (n <= hi && !text(n).trim()) n++;
@@ -84,19 +85,19 @@ export function scanDecls(path: string, content: string, spec: Spec): SymbolLoc[
           const j = joinPlace(line, nxt, found.r[0].length, found.hit.names?.[0] ?? found.hit.name ?? "");
           col = j.col; if (j.spills) { hl = n; from = j.nameOnFirst ? i : n; }
         }
-        if (found) { place(); if (found.hit.needBody && !close) found = null; }
+        if (found) { place(); if (found.hit.needBody && !state.close) found = null; }
       }
       if (found) {
-        const { hit } = found, hs = hl, last = close ? close.line : h.line;
+        const { hit } = found, hs = hl, last = state.close ? state.close.line : h.line;
         const names = hit.names ?? (hit.name ? [hit.name] : []);
         if (hit.kind) for (const n of names) add(n, hit.kind, hit.owner ?? owner, from, last);
         if (hit.declarators && hit.kind) for (const d of extraDeclarators(m, hs, col, h)) add(d.name, hit.kind, hit.owner ?? owner, d.line, d.line);
-        if (close && hit.open) {
+        if (state.close && hit.open) {
           const qual = hit.as === "" ? owner : hit.as ?? (hit.name ? (owner && !hit.owner ? `${owner}.${hit.name}` : hit.name) : owner);
-          region(h.line, h.col + 1, close.line, close.col, qual, hit.open);
+          region(h.line, h.col + 1, state.close.line, state.close.col, qual, hit.open);
         }
-        if (hit.tail && close) for (const t of tailNames(m, close, hi, work)) add(t, "type", owner, close.line, close.line);
-        i = (hit.tail && close ? Math.max(last, tailEnd(m, close, hi, work)) : last) + 1;
+        if (hit.tail && state.close) for (const t of tailNames(m, state.close, hi, work)) add(t, "type", owner, state.close.line, state.close.line);
+        i = (hit.tail && state.close ? Math.max(last, tailEnd(m, state.close, hi, work)) : last) + 1;
         continue;
       }
       const sk = header(m, i, 0, hi, spec.cont, work), skClose = sk.brace ? matchBrace(m, sk.line, sk.col, work) : null;
