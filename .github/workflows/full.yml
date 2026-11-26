@@ -20,7 +20,10 @@ jobs:
         continue-on-error: true
         run: |
           npm install -g repomix
-          pip install --quiet mcp-codebase-index || true
+          pip install --quiet "mcp-codebase-index[mcp]" || true
+          pip install --quiet tzero-mcp || true
+          curl -fsSL https://raw.githubusercontent.com/DeusData/codebase-memory-mcp/main/install.sh | bash || true
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: AST oracle matrix
         timeout-minutes: 10
         run: bun run bench:oracle:full

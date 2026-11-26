@@ -406,8 +406,8 @@ var init_patterns = __esm(() => {
   REQUIRE_RE = /\b(?:require|import)\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
   FN_START = new RegExp(`\\bfunction\\s*\\*?\\s*(${ID})\\s*(?:<[^()]*>)?\\s*\\(`);
   FN_EXPR = new RegExp(`\\b(?:const|let|var)\\s+(${ID})\\s*(?::[^=]+)?=\\s*(?:async\\s+)?function\\b\\s*\\*?\\s*(?:${ID})?\\s*(?:<[^()]*>)?\\s*\\(`);
-  ARROW_START = new RegExp(`\\b(?:const|let|var)\\s+(${ID})\\s*(?::[^=]+)?=\\s*(?:async\\s*)?(?:<[^()]*>\\s*)?\\(`);
-  ARROW_BARE = new RegExp(`\\b(?:const|let|var)\\s+(${ID})\\s*(?::[^=]+)?=\\s*(?:async\\s+)?(${ID})\\s*=>`);
+  ARROW_START = new RegExp(`\\b(?:const|let|var)\\s+(${ID})\\s*(?::[^;]*?)?=\\s*(?:async\\s*)?(?:<[^()]*>\\s*)?\\(`);
+  ARROW_BARE = new RegExp(`\\b(?:const|let|var)\\s+(${ID})\\s*(?::[^;]*?)?=\\s*(?:async\\s+)?(${ID})\\s*=>`);
   ARROW_TAIL = /^\s*(?::[^=]*)?=>/;
   CLASS_RE = new RegExp(`\\bclass\\s+(?!extends\\b)(${ID})|\\bclass\\s*(?:extends\\b[^{]*)?\\{`);
   TYPE_RE = new RegExp(`^\\s*(?:export\\s+)?(?:declare\\s+)?(?:const\\s+)?(?:type|interface|enum)\\s+(${ID})`);
