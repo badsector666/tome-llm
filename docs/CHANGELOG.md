@@ -14,7 +14,7 @@
 - **Removed** the real-model replay benchmark (`bench/replay/`, `bench:replay`, its test) and billed-usage import (`tome stats --import`, `src/stats/usage.ts`). Neither could run here: no API key and no host-reported thinking tokens. Local token estimates, the scripted-agent tests and `tome stats --goals` remain.
 - **Parser-backed syntax guard** for C#, Kotlin and Swift via tree-sitter (`src/edit/syntax-tree.ts`); skips cleanly when the bindings are absent. Compiler front ends still take precedence where installed.
 - **Fast language grading**: `bench/oracle/lang/run-all.sh` uses tiny local fixtures by default (no cloning, ~200 ms of grading); `FULL=1` restores real corpora. Added graders for all 16 languages from 1.6.0 and fixed the Elixir/Haskell oracle node matching.
-- **Bun runtime**: the published bundle targets Bun (`#!/usr/bin/env bun`, `engines.bun >= 1.0`); docs use `bunx tome` rather than `npx tome`.
+- **Bun runtime**: the published bundle targets Bun (`#!/usr/bin/env bun`, `engines.bun >= 1.0`); docs use `bunx tome-llm` rather than `npx tome-llm`.
 - **Cross-platform tests**: file-mode assertion compares before/after instead of a Unix-only constant; odd filenames skip characters the platform cannot create; `make`-dependent test skips when `make` is absent; timing-sensitive diff/verify/agents/fuzz tests have explicit timeouts.
 - Docs rewritten to match the code: no stale replay or billed-token claims, current classifier numbers, current tool count.
 

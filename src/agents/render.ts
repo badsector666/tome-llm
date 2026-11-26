@@ -63,7 +63,7 @@ export function renderAgents(i: ProjectInfo): string {
   const run = i.scripts.map(([s, cmd]) => `- \`${i.runner} run ${s}\` → \`${cmd}\``);
   return [
     "## Working in this repo with Tome",
-    "Token-budgeted code index for LLMs. Use it instead of reading files. (No global install? `bunx tome` or `npx tome`.)",
+    "Token-budgeted code index for LLMs. Use it instead of reading files. (No global install? `bunx tome-llm` or `npx tome-llm`.)",
     "",
     ...CONTRACT,
     ...(map.length ? ["### Project map", ...map, ""] : []),

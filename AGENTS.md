@@ -2,7 +2,7 @@
 
 <!-- tome:begin -->
 ## Working in this repo with Tome
-Token-budgeted code index for LLMs. Use it instead of reading files. (No global install? `bunx tome` or `npx tome`.)
+Token-budgeted code index for LLMs. Use it instead of reading files. (No global install? `bunx tome-llm` or `npx tome-llm`.)
 
 ### Fast path
 1. `tome status` (not ready → `tome init`), then `tome task "<goal>"` → lane, context, exact `next:` calls. `A`/`B`/`C` are valid refs.
