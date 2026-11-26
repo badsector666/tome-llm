@@ -7,7 +7,7 @@ import { extractSymbolsFor } from "../extract/lang.ts";
 import { IDENT, scanFile } from "./scan-file.ts";
 export { IDENT, memberName } from "./scan-file.ts";
 
-export type FileRefs = { path: string; lines: number[]; count: number; skipped: number; skippedLines: number[]; defs: number[] };
+export type FileRefs = { path: string; lines: number[]; count: number; skipped: number; skippedLines: number[]; shadowed: number; defs: number[] };
 const MAX_BYTES = 1_000_000;
 
 /** Files that use `name` as a whole word, with 1-based line numbers and where it is defined. null = no snapshot or not an identifier. */

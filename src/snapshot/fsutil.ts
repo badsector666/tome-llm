@@ -8,6 +8,9 @@ const sleepCell = new Int32Array(new SharedArrayBuffer(4));
 const sleep = (ms: number) => void Atomics.wait(sleepCell, 0, 0, ms);
 
 /** Write via a temp file + rename, so a reader sees the old file or the new one, never half of one. */
+let writeHook: ((file: string) => void) | undefined;
+export const setWriteHook = (fn?: (file: string) => void) => { writeHook = fn; };
+
 export function writeAtomic(file: string, data: string): void {
   mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
@@ -19,7 +22,7 @@ export function writeAtomic(file: string, data: string): void {
     // readers to release it, then replace explicitly; writers are serialised by withLock.
     if (e?.code !== "EPERM" && e?.code !== "EBUSY" && e?.code !== "EEXIST") throw e;
     for (let i = 0; i < 20; i++) {
-      try { renameSync(tmp, file); return; } catch (e2: any) {
+      try { renameSync(tmp, file); writeHook?.(file); return; } catch (e2: any) {
         if (e2?.code !== "EPERM" && e2?.code !== "EBUSY") throw e2;
         sleep(5);
       }
@@ -27,6 +30,7 @@ export function writeAtomic(file: string, data: string): void {
     rmSync(file, { force: true });
     renameSync(tmp, file);
   }
+  writeHook?.(file);
 }
 
 function alive(pid: number): boolean {

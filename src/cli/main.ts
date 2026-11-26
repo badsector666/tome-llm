@@ -58,8 +58,8 @@ const HANDLERS: Record<string, Loader> = {
   mcp: async () => (await import("./commands.ts")).cmdMcp,
 };
 
-async function main() {
-  const args = parseArgs(process.argv.slice(2));
+export async function run(argv: string[], root: string = process.cwd()): Promise<void> {
+  const args = parseArgs(argv);
   if (["help", "--help", "-h"].includes(args.cmd)) return console.log(HELP);
   if (["version", "--version", "-v"].includes(args.cmd)) return console.log(VERSION);
 
@@ -68,12 +68,14 @@ async function main() {
     console.error(`Unknown: ${args.cmd}. Run tome help`);
     process.exit(1);
   }
-  const run = await load();
-  await run(process.cwd(), args);
+  const handler = await load();
+  await handler(root, args);
 }
 
-main().catch((e) => {
-  console.error(`tome: ${e?.message ?? e}`);
-  if (process.env.TOME_DEBUG) console.error(e?.stack);
-  process.exit(1);
-});
+if (import.meta.main) {
+  run(process.argv.slice(2)).catch((e) => {
+    console.error(`tome: ${e?.message ?? e}`);
+    if (process.env.TOME_DEBUG) console.error(e?.stack);
+    process.exit(1);
+  });
+}

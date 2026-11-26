@@ -6,19 +6,13 @@ import { loadSnapshot } from "./store.ts";
 import type { DetectResult } from "../core/types.ts";
 
 export function detect(root: string = process.cwd()): DetectResult {
-  if (!existsSync(getSnapshotPath(root))) {
-    return {
-      ready: false,
-      root,
-      message: "Tome not initialized. Run `tome init` or call init().",
-    };
-  }
   const snap = loadSnapshot(root);
   if (!snap) {
+    const missing = !existsSync(getSnapshotPath(root));
     return {
       ready: false,
       root,
-      message: "Corrupt .tome/snapshot.json. Re-run `tome init --force`.",
+      message: missing ? "Tome not initialized. Run `tome init` or call init()." : "Corrupt .tome/snapshot.json. Re-run `tome init --force`.",
     };
   }
   return {

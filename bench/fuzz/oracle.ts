@@ -1,14 +1,20 @@
 /** Optional independent check: the TypeScript compiler counts syntax errors in a .ts file. Absent (not installed) → null and the fuzz run skips that measurement. */
 
 import { createRequire } from "module";
-import { execFileSync } from "child_process";
-import { join } from "path";
+import { dirname, join } from "path";
 
 function load(): any {
   const tryFrom = (dir: string) => { try { const t = createRequire(join(dir, "x.js"))("typescript"); return t.transpileModule ? t : null; } catch { return null; } };
   const local = tryFrom(process.cwd());
   if (local) return local;
-  try { return tryFrom(execFileSync("npm", ["root", "-g"], { encoding: "utf8" }).trim()); } catch { return null; }
+  const roots = [
+    join(process.env.APPDATA ?? "", "npm", "node_modules"),
+    join(dirname(dirname(process.execPath)), "lib", "node_modules"),
+    "/usr/local/lib/node_modules",
+    "/usr/lib/node_modules",
+  ];
+  for (const root of roots) { const t = tryFrom(root); if (t) return t; }
+  return null;
 }
 const ts = load();
 

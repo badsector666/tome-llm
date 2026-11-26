@@ -1,14 +1,14 @@
 import { describe, test, expect } from "bun:test";
-import { spawnSync } from "child_process";
+
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from "fs";
 import { join } from "path";
 import { note, proposals, sanitize, emptyUsage, NEVER_PRUNE } from "../src/guard/usage.ts";
 import { applyDeny, restoreDeny } from "../src/guard/prune.ts";
 import { runPosttool, runSession, loadUsage } from "../src/guard/hook.ts";
+import { cli as runCli } from "./cli-harness.ts";
 import { withProject } from "./helpers.ts";
 
-const MAIN = join(import.meta.dir, "../src/cli/main.ts");
-const cli = (root: string, ...a: string[]) => spawnSync("bun", [MAIN, ...a], { cwd: root, encoding: "utf8" });
+const cli = (root: string, ...a: string[]) => runCli(root, a);
 const sessions = (n: number, tools: Record<string, number[]> = {}) => {
   const u = emptyUsage();
   for (let i = 0; i < n; i++) { note(u, `s${i}`); for (const [t, at] of Object.entries(tools)) if (at.includes(i)) note(u, `s${i}`, t); }
@@ -56,15 +56,15 @@ describe("deny list apply and restore", () => {
 describe("prune CLI is quiet and safe when there is nothing to work with", () => {
   test("no usage, too few sessions, and a corrupt usage file: a message, exit 0, no settings written", () =>
     withProject({ "a.txt": "x" }, async (root) => {
-      let r = cli(root, "prune");
+      let r = await cli(root, "prune");
       expect([r.status, r.stdout]).toEqual([0, expect.stringContaining("no tool usage recorded")]);
-      expect(cli(root, "prune", "apply").status).toBe(0);
+      expect((await cli(root, "prune", "apply")).status).toBe(0);
       expect(existsSync(join(root, ".claude/settings.local.json"))).toBe(false);
       mkdirSync(join(root, ".tome/guard"), { recursive: true });
       writeFileSync(join(root, ".tome/guard/usage.json"), "{not json");
-      r = cli(root, "prune");
+      r = await cli(root, "prune");
       expect([r.status, r.stderr]).toEqual([0, ""]);
-      expect(cli(root, "prune", "restore").stdout).toContain("nothing to restore");
+      expect((await cli(root, "prune", "restore")).stdout).toContain("nothing to restore");
     }));
   test("end to end: hooks record usage, report lists idle tools, apply denies, restore undoes", () =>
     withProject({ "a.txt": "x" }, async (root) => {
@@ -72,12 +72,12 @@ describe("prune CLI is quiet and safe when there is nothing to work with", () =>
       for (let i = 0; i < 6; i++) runPosttool(ev(`s${i}`, "Bash"));
       runSession(JSON.stringify({ cwd: root, session_id: "s6" })); // a session with no tool call counts too
       expect(loadUsage(root).sessions.length).toBe(7);
-      expect(cli(root, "prune").stdout).toContain("NotebookEdit");
+      expect((await cli(root, "prune")).stdout).toContain("NotebookEdit");
       const file = join(root, ".claude/settings.local.json");
-      expect(cli(root, "prune", "apply").stdout).toContain("denied");
+      expect((await cli(root, "prune", "apply")).stdout).toContain("denied");
       expect(JSON.parse(readFileSync(file, "utf8")).permissions.deny).toContain("WebSearch");
-      expect(cli(root, "prune", "apply").stdout).toContain("already denied");
-      expect(cli(root, "prune", "restore").stdout).toContain("restored");
+      expect((await cli(root, "prune", "apply")).stdout).toContain("already denied");
+      expect((await cli(root, "prune", "restore")).stdout).toContain("restored");
       expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({});
     }));
 });

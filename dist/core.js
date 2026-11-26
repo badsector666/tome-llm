@@ -2629,7 +2629,7 @@ ${blocks.join(`
 }
 
 // src/snapshot/store.ts
-import { readFileSync as readFileSync2, existsSync as existsSync2, statSync as statSync2, openSync, readSync, closeSync } from "fs";
+import { readFileSync as readFileSync2, statSync as statSync2, openSync, readSync, closeSync } from "fs";
 
 // src/snapshot/paths.ts
 import { join as join4 } from "path";
@@ -2648,6 +2648,7 @@ import { join as join5, dirname, basename } from "path";
 var LOCK_STALE_MS = 1e4;
 var sleepCell = new Int32Array(new SharedArrayBuffer(4));
 var sleep = (ms) => void Atomics.wait(sleepCell, 0, 0, ms);
+var writeHook;
 function writeAtomic(file, data) {
   mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
@@ -2660,6 +2661,7 @@ function writeAtomic(file, data) {
     for (let i = 0;i < 20; i++) {
       try {
         renameSync(tmp, file);
+        writeHook?.(file);
         return;
       } catch (e2) {
         if (e2?.code !== "EPERM" && e2?.code !== "EBUSY")
@@ -2670,6 +2672,7 @@ function writeAtomic(file, data) {
     rmSync(file, { force: true });
     renameSync(tmp, file);
   }
+  writeHook?.(file);
 }
 function alive(pid) {
   try {
@@ -2760,10 +2763,6 @@ function remember(file, snap) {
 }
 function loadSnapshot(root = process.cwd()) {
   const p = getSnapshotPath(root);
-  if (!existsSync2(p)) {
-    cache.delete(p);
-    return null;
-  }
   try {
     const hit = cache.get(p);
     if (hit && hit.sig === signature(p)) {
@@ -2791,7 +2790,7 @@ function saveSnapshot(root, snap) {
 }
 
 // src/core/history.ts
-import { existsSync as existsSync3, readFileSync as readFileSync3 } from "fs";
+import { existsSync as existsSync2, readFileSync as readFileSync3 } from "fs";
 import { join as join6 } from "path";
 var HIST = "history.json";
 var MAX = 12;
@@ -2815,7 +2814,7 @@ function sanitize(raw) {
 }
 function loadHistory(root = process.cwd()) {
   const p = join6(getTomeDir(root), HIST);
-  if (!existsSync3(p))
+  if (!existsSync2(p))
     return [];
   try {
     return sanitize(JSON.parse(readFileSync3(p, "utf8")));
@@ -2943,7 +2942,7 @@ function materializeWithReceipt(root, req = {}) {
   return { mat, receiptText: formatReceipt(mat.receipt) };
 }
 // src/core/slice.ts
-import { readFileSync as readFileSync4, statSync as statSync3, existsSync as existsSync4, realpathSync } from "fs";
+import { readFileSync as readFileSync4, statSync as statSync3, existsSync as existsSync3, realpathSync } from "fs";
 import { resolve, relative, isAbsolute } from "path";
 
 // src/edit/ack.ts
@@ -2993,7 +2992,7 @@ function clip(header2, lines2, maxTokens) {
   return { text, used: Math.min(estimateTokens(text), maxTokens) };
 }
 function sliceSymbol(root, ref, maxTokens = 400) {
-  if (!existsSync4(getSnapshotPath(root)))
+  if (!existsSync3(getSnapshotPath(root)))
     return fail("not-ready");
   if (ref.includes("\x00"))
     return fail("invalid-path");
@@ -3039,21 +3038,15 @@ function sliceSymbol(root, ref, maxTokens = 400) {
 `)) };
 }
 // src/snapshot/detect.ts
-import { existsSync as existsSync5 } from "fs";
+import { existsSync as existsSync4 } from "fs";
 function detect(root = process.cwd()) {
-  if (!existsSync5(getSnapshotPath(root))) {
-    return {
-      ready: false,
-      root,
-      message: "Tome not initialized. Run `tome init` or call init()."
-    };
-  }
   const snap = loadSnapshot(root);
   if (!snap) {
+    const missing = !existsSync4(getSnapshotPath(root));
     return {
       ready: false,
       root,
-      message: "Corrupt .tome/snapshot.json. Re-run `tome init --force`."
+      message: missing ? "Tome not initialized. Run `tome init` or call init()." : "Corrupt .tome/snapshot.json. Re-run `tome init --force`."
     };
   }
   return {
@@ -3302,7 +3295,7 @@ async function buildSnapshot(root, prev) {
 }
 
 // src/snapshot/housekeeping.ts
-import { writeFileSync as writeFileSync2, existsSync as existsSync6, readFileSync as readFileSync5, appendFileSync } from "fs";
+import { writeFileSync as writeFileSync2, existsSync as existsSync5, readFileSync as readFileSync5, appendFileSync } from "fs";
 import { join as join8 } from "path";
 function writeHumanSummary(root, snap) {
   const top = Object.keys(snap.tree).filter((k) => !k.includes("/")).slice(0, 40).map((k) => `- ${k}${snap.tree[k].kind === "dir" ? "/" : ""}`);
@@ -3322,7 +3315,7 @@ function writeHumanSummary(root, snap) {
 }
 function ensureGitignore(root) {
   const gi = join8(root, ".gitignore");
-  if (!existsSync6(gi))
+  if (!existsSync5(gi))
     return;
   if (readFileSync5(gi, "utf8").includes(".tome"))
     return;

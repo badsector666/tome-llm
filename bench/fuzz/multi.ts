@@ -17,13 +17,14 @@ export function fuzzRename(c: Ctx, i: number) {
   count(c, "rename", fwd.ok);
   if (!fwd.ok) { if (changed(c, before).length) bad(c, "rename", `refused (${fwd.text}) but wrote files`); return; }
   const back = renameSymbol(c.root, fresh, old, true);
-  if (back.ok && changed(c, before).length) bad(c, "rename", `rename ${old}→${fresh}→${old} did not restore ${changed(c, before).join(",")}`);
+  const left = changed(c, before);
+  if (left.length) bad(c, "rename", `rename ${old}→${fresh}→${back.ok ? old : "(failed reverse)"} did not restore ${left.join(",")}`);
   restore(c);
 }
 
 export function fuzzBatch(c: Ctx) {
   const p = pickSymbol(c); if (!p) return;
-  const lines = p.text.split("\n").filter((l) => l.trim().length > 12 && p.text.split(l.trim()).length === 2), before = snap(c);
+  const lines = p.text.split("\n").filter((l) => l.trim().length > 12 && p.text.split(l.trim()).length === 2), before = snap(c, [p.path]);
   if (!lines.length) return;
   const good = { op: "replace", path: p.path, old: c.r.pick(lines).trim(), new: "" }; good.new = good.old;
   const failing = c.r.pick([{ op: "replace", path: p.path, old: "zzz-never-present-zzz", new: "x" }, { op: "edit", ref: `${p.path}:noSuchSymbol`, body: "x" }, { op: "wat" }]);

@@ -24,7 +24,8 @@ const CODES = parseMap(arg("codes", `self=${REPO}`));
 const SHARED = (arg("shared", "") || "").split(",").filter(Boolean);
 const OUT = arg("out", path.join(REPO, "bench/results", `oracle-${new Date().toISOString().replace(/[:.]/g, "-")}.json`));
 const N_QUERIES = parseInt(arg("n", "100"), 10);
-const BUDGETS = [400, 800];
+const QUICK = process.argv.includes("--quick");
+const BUDGETS = QUICK ? [800] : [400, 800];
 const SEED = parseInt(arg("seed", "42"), 10);
 const HELDOUT = process.argv.includes("--heldout");
 const HELD_TEMPLATES = ["can you explain how the {w} logic is organized", "I need to change {w}, which file should I look at", "what calls {w}", "show me the code for {w}", "why does {w} fail"];
@@ -113,9 +114,9 @@ async function runCell(toolName, toolRoot, codeName, codeRoot, queries, oracle) 
 
   // ---- perf
   const initMs = [];
-  for (let i = 0; i < 3; i++) { const t = performance.now(); await T.init({ root: dir, force: true }); initMs.push(performance.now() - t); }
+  for (let i = 0; i < (QUICK ? 1 : 3); i++) { const t = performance.now(); await T.init({ root: dir, force: true }); initMs.push(performance.now() - t); }
   const upMs = [];
-  for (let i = 0; i < 3; i++) { const t = performance.now(); await T.update({ root: dir }); upMs.push(performance.now() - t); }
+  for (let i = 0; i < (QUICK ? 1 : 3); i++) { const t = performance.now(); await T.update({ root: dir }); upMs.push(performance.now() - t); }
   const snap = T.loadSnapshot(dir);
   const snapBytes = fs.statSync(path.join(dir, ".tome", "snapshot.json")).size;
 

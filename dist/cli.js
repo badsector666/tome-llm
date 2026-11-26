@@ -44,6 +44,7 @@ function writeAtomic(file, data) {
     for (let i = 0;i < 20; i++) {
       try {
         renameSync(tmp, file);
+        writeHook?.(file);
         return;
       } catch (e2) {
         if (e2?.code !== "EPERM" && e2?.code !== "EBUSY")
@@ -54,6 +55,7 @@ function writeAtomic(file, data) {
     rmSync(file, { force: true });
     renameSync(tmp, file);
   }
+  writeHook?.(file);
 }
 function alive(pid) {
   try {
@@ -107,13 +109,13 @@ function withLock(lockPath, fn, timeoutMs = 3000) {
       rmSync(lockPath, { recursive: true, force: true });
   }
 }
-var LOCK_STALE_MS = 1e4, sleepCell, sleep = (ms) => void Atomics.wait(sleepCell, 0, 0, ms);
+var LOCK_STALE_MS = 1e4, sleepCell, sleep = (ms) => void Atomics.wait(sleepCell, 0, 0, ms), writeHook;
 var init_fsutil = __esm(() => {
   sleepCell = new Int32Array(new SharedArrayBuffer(4));
 });
 
 // src/snapshot/store.ts
-import { readFileSync, existsSync, statSync as statSync2, openSync, readSync, closeSync } from "fs";
+import { readFileSync, statSync as statSync2, openSync, readSync, closeSync } from "fs";
 function isSnapshot(x) {
   if (!isObject(x) || typeof x.hash !== "string" || typeof x.root !== "string")
     return false;
@@ -137,10 +139,6 @@ function remember(file, snap) {
 }
 function loadSnapshot(root = process.cwd()) {
   const p = getSnapshotPath(root);
-  if (!existsSync(p)) {
-    cache.delete(p);
-    return null;
-  }
   try {
     const hit = cache.get(p);
     if (hit && hit.sig === signature(p)) {
@@ -182,21 +180,15 @@ var init_store = __esm(() => {
 });
 
 // src/snapshot/detect.ts
-import { existsSync as existsSync2 } from "fs";
+import { existsSync } from "fs";
 function detect(root = process.cwd()) {
-  if (!existsSync2(getSnapshotPath(root))) {
-    return {
-      ready: false,
-      root,
-      message: "Tome not initialized. Run `tome init` or call init()."
-    };
-  }
   const snap = loadSnapshot(root);
   if (!snap) {
+    const missing = !existsSync(getSnapshotPath(root));
     return {
       ready: false,
       root,
-      message: "Corrupt .tome/snapshot.json. Re-run `tome init --force`."
+      message: missing ? "Tome not initialized. Run `tome init` or call init()." : "Corrupt .tome/snapshot.json. Re-run `tome init --force`."
     };
   }
   return {
@@ -214,7 +206,7 @@ var init_detect = __esm(() => {
 
 // src/adapters/git.ts
 import { execFileSync } from "child_process";
-import { existsSync as existsSync3 } from "fs";
+import { existsSync as existsSync2 } from "fs";
 import { join as join3 } from "path";
 function run(args, cwd) {
   try {
@@ -242,7 +234,7 @@ function parsePorcelainZ(out) {
   return paths;
 }
 function gitDelta(root = process.cwd()) {
-  if (!existsSync3(join3(root, ".git"))) {
+  if (!existsSync2(join3(root, ".git"))) {
     return { available: false, changed: [], message: "not a git repo" };
   }
   const head = run(["rev-parse", "--short", "HEAD"], root).trim();
@@ -265,7 +257,7 @@ function gitFileSet(root) {
   }
 }
 function gitLogPaths(root, n = 20) {
-  if (!existsSync3(join3(root, ".git")))
+  if (!existsSync2(join3(root, ".git")))
     return [];
   const out = run(["log", "--name-only", "--pretty=format:%x00", "-n", String(n)], root);
   const set = new Set;
@@ -2608,7 +2600,7 @@ var init_build = __esm(() => {
 });
 
 // src/snapshot/housekeeping.ts
-import { writeFileSync as writeFileSync2, existsSync as existsSync4, readFileSync as readFileSync3, appendFileSync } from "fs";
+import { writeFileSync as writeFileSync2, existsSync as existsSync3, readFileSync as readFileSync3, appendFileSync } from "fs";
 import { join as join6 } from "path";
 function writeHumanSummary(root, snap) {
   const top = Object.keys(snap.tree).filter((k) => !k.includes("/")).slice(0, 40).map((k) => `- ${k}${snap.tree[k].kind === "dir" ? "/" : ""}`);
@@ -2628,7 +2620,7 @@ function writeHumanSummary(root, snap) {
 }
 function ensureGitignore(root) {
   const gi = join6(root, ".gitignore");
-  if (!existsSync4(gi))
+  if (!existsSync3(gi))
     return;
   if (readFileSync3(gi, "utf8").includes(".tome"))
     return;
@@ -2688,83 +2680,6 @@ var init_update = __esm(() => {
   init_store();
   init_housekeeping();
   init_git();
-});
-
-// src/snapshot/watch.ts
-import { watch as fsWatch } from "fs";
-function watch(opts = {}) {
-  const root = opts.root ?? process.cwd();
-  const debounceMs = opts.debounceMs ?? 400;
-  let timer = null;
-  let closed = false;
-  let running = false;
-  let again = false;
-  const run2 = async () => {
-    if (closed)
-      return;
-    if (running) {
-      again = true;
-      return;
-    }
-    running = true;
-    try {
-      const { snap, changed } = await update({ root, human: opts.human });
-      opts.onUpdate?.({ changed, hash: snap.hash });
-      if (changed.length) {
-        console.error(`[tome watch] ${changed.length} change(s) \u2192 ${snap.hash.slice(0, 8)}`);
-      }
-    } catch (e) {
-      console.error("[tome watch] update failed:", e?.message || e);
-    } finally {
-      running = false;
-      if (again) {
-        again = false;
-        trigger();
-      }
-    }
-  };
-  const trigger = () => {
-    if (closed)
-      return;
-    if (timer)
-      clearTimeout(timer);
-    timer = setTimeout(run2, debounceMs);
-  };
-  const watchers = [];
-  try {
-    watchers.push(fsWatch(root, { recursive: true }, (_ev, filename) => {
-      if (!filename)
-        return;
-      const f = filename.replace(/\\/g, "/");
-      if (IGNORED_PREFIXES.some((p) => f.startsWith(p)))
-        return;
-      trigger();
-    }));
-  } catch {
-    try {
-      watchers.push(fsWatch(root, () => trigger()));
-    } catch (e) {
-      console.error("[tome watch] cannot watch:", e);
-    }
-  }
-  console.error(`[tome watch] watching ${root} (debounce ${debounceMs}ms)`);
-  return {
-    close: () => {
-      closed = true;
-      if (timer)
-        clearTimeout(timer);
-      for (const w of watchers) {
-        try {
-          w.close();
-        } catch {}
-      }
-    }
-  };
-}
-var IGNORED_PREFIXES;
-var init_watch = __esm(() => {
-  init_update();
-  IGNORED_PREFIXES = [".tome", "node_modules", ".git"];
 });
 
 // src/core/position.ts
@@ -3295,7 +3210,7 @@ var init_pack = __esm(() => {
 });
 
 // src/core/history.ts
-import { existsSync as existsSync5, readFileSync as readFileSync4 } from "fs";
+import { existsSync as existsSync4, readFileSync as readFileSync4 } from "fs";
 import { join as join8 } from "path";
 function sanitize(raw) {
   if (!Array.isArray(raw))
@@ -3317,7 +3232,7 @@ function sanitize(raw) {
 }
 function loadHistory(root = process.cwd()) {
   const p = join8(getTomeDir(root), HIST);
-  if (!existsSync5(p))
+  if (!existsSync4(p))
     return [];
   try {
     return sanitize(JSON.parse(readFileSync4(p, "utf8")));
@@ -3654,7 +3569,7 @@ var init_contract = __esm(() => {
 });
 
 // src/agents/render.ts
-import { existsSync as existsSync6, readFileSync as readFileSync5 } from "fs";
+import { existsSync as existsSync5, readFileSync as readFileSync5 } from "fs";
 import { join as join9, extname as extname2 } from "path";
 function readPackage(root) {
   try {
@@ -3682,7 +3597,7 @@ function projectInfo(root) {
   const bin = typeof pkg.bin === "string" ? [pkg.bin] : pkg.bin && typeof pkg.bin === "object" ? Object.values(pkg.bin).map(str3) : [];
   const entry = [...bin, str3(pkg.main)].filter(Boolean).slice(0, 4);
   const first = (scripts[0]?.[1] ?? "").split(" ")[0];
-  const runner = RUNNERS.find(([f]) => existsSync6(join9(root, f)))?.[1] ?? (["bun", "pnpm", "yarn"].includes(first) ? first : "npm");
+  const runner = RUNNERS.find(([f]) => existsSync5(join9(root, f)))?.[1] ?? (["bun", "pnpm", "yarn"].includes(first) ? first : "npm");
   return { name: str3(pkg.name) || root.split("/").filter(Boolean).pop() || "project", description: str3(pkg.description), dirs, scripts, runner, entry };
 }
 function renderAgents(i) {
@@ -3736,6 +3651,10 @@ var init_render = __esm(() => {
 });
 
 // src/agents/write.ts
+var exports_write = {};
+__export(exports_write, {
+  writeGuides: () => writeGuides
+});
 import { lstatSync as lstatSync2, readFileSync as readFileSync6, realpathSync, statSync as statSync3, chmodSync } from "fs";
 import { join as join10, relative, isAbsolute } from "path";
 function writeGuides(root, opts = {}) {
@@ -3789,6 +3708,87 @@ var init_write = __esm(() => {
   init_fsutil();
 });
 
+// src/snapshot/watch.ts
+var exports_watch = {};
+__export(exports_watch, {
+  watch: () => watch
+});
+import { watch as fsWatch } from "fs";
+function watch(opts = {}) {
+  const root = opts.root ?? process.cwd();
+  const debounceMs = opts.debounceMs ?? 400;
+  let timer = null;
+  let closed = false;
+  let running = false;
+  let again = false;
+  const run2 = async () => {
+    if (closed)
+      return;
+    if (running) {
+      again = true;
+      return;
+    }
+    running = true;
+    try {
+      const { snap, changed } = await update({ root, human: opts.human });
+      opts.onUpdate?.({ changed, hash: snap.hash });
+      if (changed.length) {
+        console.error(`[tome watch] ${changed.length} change(s) \u2192 ${snap.hash.slice(0, 8)}`);
+      }
+    } catch (e) {
+      console.error("[tome watch] update failed:", e?.message || e);
+    } finally {
+      running = false;
+      if (again) {
+        again = false;
+        trigger();
+      }
+    }
+  };
+  const trigger = () => {
+    if (closed)
+      return;
+    if (timer)
+      clearTimeout(timer);
+    timer = setTimeout(run2, debounceMs);
+  };
+  const watchers = [];
+  try {
+    watchers.push(fsWatch(root, { recursive: true }, (_ev, filename) => {
+      if (!filename)
+        return;
+      const f = filename.replace(/\\/g, "/");
+      if (IGNORED_PREFIXES.some((p) => f.startsWith(p)))
+        return;
+      trigger();
+    }));
+  } catch {
+    try {
+      watchers.push(fsWatch(root, () => trigger()));
+    } catch (e) {
+      console.error("[tome watch] cannot watch:", e);
+    }
+  }
+  console.error(`[tome watch] watching ${root} (debounce ${debounceMs}ms)`);
+  return {
+    close: () => {
+      closed = true;
+      if (timer)
+        clearTimeout(timer);
+      for (const w of watchers) {
+        try {
+          w.close();
+        } catch {}
+      }
+    }
+  };
+}
+var IGNORED_PREFIXES;
+var init_watch = __esm(() => {
+  init_update();
+  IGNORED_PREFIXES = [".tome", "node_modules", ".git"];
+});
+
 // src/stats/log.ts
 import { appendFileSync as appendFileSync2, readFileSync as readFileSync7, statSync as statSync4 } from "fs";
 import { join as join11 } from "path";
@@ -3838,7 +3838,7 @@ var hashText = (s) => createHash("sha1").update(s).digest("hex").slice(0, 8), fa
 var init_ack = () => {};
 
 // src/core/slice.ts
-import { readFileSync as readFileSync8, statSync as statSync5, existsSync as existsSync7, realpathSync as realpathSync2 } from "fs";
+import { readFileSync as readFileSync8, statSync as statSync5, existsSync as existsSync6, realpathSync as realpathSync2 } from "fs";
 import { resolve, relative as relative2, isAbsolute as isAbsolute2 } from "path";
 function symbolCandidates(syms, ref) {
   const exact = syms.filter((s) => s.name === ref);
@@ -3881,7 +3881,7 @@ function clip(header2, lines2, maxTokens) {
   return { text, used: Math.min(estimateTokens(text), maxTokens) };
 }
 function sliceSymbol(root, ref, maxTokens = 400) {
-  if (!existsSync7(getSnapshotPath(root)))
+  if (!existsSync6(getSnapshotPath(root)))
     return fail2("not-ready");
   if (ref.includes("\x00"))
     return fail2("invalid-path");
@@ -5349,7 +5349,7 @@ var init_locate2 = __esm(() => {
 });
 
 // src/ops/detect-script.ts
-import { existsSync as existsSync8, readFileSync as readFileSync14 } from "fs";
+import { existsSync as existsSync7, readFileSync as readFileSync14 } from "fs";
 import { join as join17 } from "path";
 function commandFor(root, script, runner) {
   if (json(join17(root, "package.json")).scripts?.[script])
@@ -5359,7 +5359,7 @@ function commandFor(root, script, runner) {
       return { cmd: "make", args: [script], via: "Makefile" };
   } catch {}
   for (const e of ECO)
-    if (e.cmds[script] && e.file.some((f) => existsSync8(join17(root, f))))
+    if (e.cmds[script] && e.file.some((f) => existsSync7(join17(root, f))))
       return { cmd: e.cmds[script][0], args: e.cmds[script].slice(1), via: e.name };
   return null;
 }
@@ -5540,7 +5540,7 @@ var init_rename = __esm(() => {
 });
 
 // src/ops/batch.ts
-import { readFileSync as readFileSync17, existsSync as existsSync9 } from "fs";
+import { readFileSync as readFileSync17, existsSync as existsSync8 } from "fs";
 import { join as join19 } from "path";
 function touched(root, o) {
   if (o.op === "edit" || o.op === "insert" || o.op === "delete")
@@ -5571,7 +5571,7 @@ function runBatch(root, ops) {
   const acks = [];
   for (const [i, o] of ops.entries()) {
     for (const p of touched(root, o))
-      if (p && !backup.has(p) && existsSync9(join19(root, p)))
+      if (p && !backup.has(p) && existsSync8(join19(root, p)))
         backup.set(p, readFileSync17(join19(root, p), "utf8"));
     const r = one(root, o ?? {});
     if (!r.ok) {
@@ -5818,9 +5818,11 @@ async function cmdStatus(root) {
 }
 async function cmdInit(root, a) {
   const snap = await init({ root, force: a.has("--force"), human: a.has("--human") });
-  if (a.has("--agents"))
-    for (const g of writeGuides(root))
+  if (a.has("--agents")) {
+    const { writeGuides: writeGuides2 } = await Promise.resolve().then(() => (init_write(), exports_write));
+    for (const g of writeGuides2(root))
       console.error(`${g.file}: ${g.action}`);
+  }
   console.log(JSON.stringify({
     ok: true,
     hash: snap.hash,
@@ -5849,7 +5851,8 @@ function cmdPosition(root) {
   console.log(positionString(root));
 }
 async function cmdWatch(root, a) {
-  const w2 = watch({ root, human: a.has("--human") });
+  const { watch: watch2 } = await Promise.resolve().then(() => (init_watch(), exports_watch));
+  const w2 = watch2({ root, human: a.has("--human") });
   process.on("SIGINT", () => {
     w2.close();
     process.exit(0);
@@ -5864,10 +5867,8 @@ var init_commands = __esm(() => {
   init_detect();
   init_init();
   init_update();
-  init_watch();
   init_focus();
   init_git();
-  init_write();
 });
 
 // src/campaign/report.ts
@@ -6159,7 +6160,7 @@ var init_ops_commands = __esm(() => {
 });
 
 // src/hooks/pretool.ts
-import { existsSync as existsSync10, readFileSync as readFileSync20 } from "fs";
+import { existsSync as existsSync9, readFileSync as readFileSync20 } from "fs";
 import { isAbsolute as isAbsolute5, join as join20, relative as relative5 } from "path";
 function decide(p, env = process.env) {
   if (env.TOME_HOOKS === "off")
@@ -6168,7 +6169,7 @@ function decide(p, env = process.env) {
   if (!file2 || p.tool_name !== "Write" && p.tool_name !== "Read")
     return ALLOW;
   const abs = isAbsolute5(file2) ? file2 : join20(p.cwd ?? process.cwd(), file2);
-  if (!existsSync10(abs))
+  if (!existsSync9(abs))
     return ALLOW;
   let tokens;
   try {
@@ -6367,7 +6368,7 @@ var init_usage = __esm(() => {
 });
 
 // src/guard/hook.ts
-import { existsSync as existsSync11, mkdirSync as mkdirSync2, readFileSync as readFileSync21, readdirSync as readdirSync4, statSync as statSync8, unlinkSync as unlinkSync2 } from "fs";
+import { existsSync as existsSync10, mkdirSync as mkdirSync2, readFileSync as readFileSync21, readdirSync as readdirSync4, statSync as statSync8, unlinkSync as unlinkSync2 } from "fs";
 import { join as join21 } from "path";
 function sweep(d) {
   try {
@@ -6424,7 +6425,7 @@ function runSession(stdin) {
           writeAtomic(join21(dir(root), "usage.json"), JSON.stringify(u));
       });
     }
-    const facts = existsSync11(dir(root)) ? render2(loadFacts(root)) : "";
+    const facts = existsSync10(dir(root)) ? render2(loadFacts(root)) : "";
     if (facts)
       console.log(`tome facts for this repo:
 ${facts}`);
@@ -6449,11 +6450,11 @@ var init_hook = __esm(() => {
 });
 
 // src/hooks/install.ts
-import { existsSync as existsSync12, readFileSync as readFileSync22 } from "fs";
+import { existsSync as existsSync11, readFileSync as readFileSync22 } from "fs";
 import { dirname as dirname2, join as join22, resolve as resolve4 } from "path";
 import { fileURLToPath } from "url";
 function readSettings(file2) {
-  if (!existsSync12(file2))
+  if (!existsSync11(file2))
     return {};
   const j = JSON.parse(readFileSync22(file2, "utf8"));
   if (!j || typeof j !== "object" || Array.isArray(j))
@@ -6493,7 +6494,7 @@ var init_install = __esm(() => {
   ];
   SELF = fileURLToPath(import.meta.url);
   HERE = dirname2(SELF);
-  MAIN = /\.ts$/.test(SELF) ? resolve4(HERE, "../cli/main.ts") : existsSync12(join22(HERE, "cli.js")) ? join22(HERE, "cli.js") : SELF;
+  MAIN = /\.ts$/.test(SELF) ? resolve4(HERE, "../cli/main.ts") : existsSync11(join22(HERE, "cli.js")) ? join22(HERE, "cli.js") : SELF;
 });
 
 // src/profile/table.ts
@@ -6823,8 +6824,8 @@ var HANDLERS = {
   watch: async () => (await Promise.resolve().then(() => (init_commands(), exports_commands))).cmdWatch,
   mcp: async () => (await Promise.resolve().then(() => (init_commands(), exports_commands))).cmdMcp
 };
-async function main() {
-  const args = parseArgs(process.argv.slice(2));
+async function run2(argv, root = process.cwd()) {
+  const args = parseArgs(argv);
   if (["help", "--help", "-h"].includes(args.cmd))
     return console.log(HELP);
   if (["version", "--version", "-v"].includes(args.cmd))
@@ -6834,12 +6835,17 @@ async function main() {
     console.error(`Unknown: ${args.cmd}. Run tome help`);
     process.exit(1);
   }
-  const run2 = await load2();
-  await run2(process.cwd(), args);
+  const handler = await load2();
+  await handler(root, args);
 }
-main().catch((e) => {
-  console.error(`tome: ${e?.message ?? e}`);
-  if (process.env.TOME_DEBUG)
-    console.error(e?.stack);
-  process.exit(1);
-});
+if (import.meta.main) {
+  run2(process.argv.slice(2)).catch((e) => {
+    console.error(`tome: ${e?.message ?? e}`);
+    if (process.env.TOME_DEBUG)
+      console.error(e?.stack);
+    process.exit(1);
+  });
+}
+export {
+  run2 as run
+};

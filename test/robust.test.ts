@@ -2,17 +2,14 @@ import { describe, test, expect } from "bun:test";
 import { writeFileSync, readFileSync, readdirSync, mkdirSync, utimesSync, existsSync } from "fs";
 import { join } from "path";
 import { spawnSync } from "child_process";
-import { dirname } from "path";
-import { fileURLToPath } from "url";
 import { init } from "../src/snapshot/init.ts";
 import { loadSnapshot, isSnapshot } from "../src/snapshot/store.ts";
 import { getSnapshotPath, getTomeDir } from "../src/snapshot/paths.ts";
 import { writeAtomic, sweepStaleTmp, withLock } from "../src/snapshot/fsutil.ts";
 import { loadHistory, pushHistory, recentFocusPaths } from "../src/core/history.ts";
 import { positionString } from "../src/core/focus.ts";
+import { cli } from "./cli-harness.ts";
 import { withProject, SAMPLE } from "./helpers.ts";
-
-const MAIN = join(dirname(fileURLToPath(import.meta.url)), "../src/cli/main.ts");
 
 describe("snapshot shape validation", () => {
   const bad: [string, unknown][] = [["null", null], ["array", []], ["empty object", {}], ["wrong types", { tree: 5, symbols: [], imports: null, hash: 7, root: "r", stats: 1 }], ["string", "x"], ["missing stats", { hash: "h", root: "r", tree: {}, symbols: {}, imports: {} }]];
@@ -33,11 +30,11 @@ describe("snapshot shape validation", () => {
       await init({ root });
       writeFileSync(getSnapshotPath(root), "{}");
       for (const cmd of [["status"], ["focus", "login"], ["cascade", "login"], ["position"]]) {
-        const x = spawnSync(process.execPath, [MAIN, ...cmd], { cwd: root, encoding: "utf8" });
+        const x = await cli(root, cmd);
         expect(x.status).toBe(1);
         expect(/\n\s+at |TypeError|SyntaxError/.test(x.stderr + x.stdout)).toBe(false);
       }
-      const fixed = spawnSync(process.execPath, [MAIN, "update"], { cwd: root, encoding: "utf8" });
+      const fixed = await cli(root, ["update"]);
       expect(fixed.status).toBe(0);
       expect(loadSnapshot(root)).not.toBeNull();
     }), 30_000);

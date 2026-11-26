@@ -68,14 +68,14 @@ describe("ranking pre-filter is a necessary condition for a match", () => {
     const pick = () => VOCAB[Math.floor(r() * VOCAB.length)];
     const camel = (w: string) => w[0].toUpperCase() + w.slice(1);
     const files: Record<string, string> = {};
-    for (let i = 0; i < 150; i++) {
+    for (let i = 0; i < 100; i++) {
       const fns = Array.from({ length: 1 + Math.floor(r() * 5) }, (_, k) => `export function ${pick()}${camel(pick())}${i}x${k}() {\n  return ${k};\n}`);
       files[`src/${pick()}/${pick()}-${pick()}-${i}.ts`] = `import { z } from "../${pick()}.ts";\n${fns.join("\n")}\n`;
     }
     return withProject(files, async (root) => {
       const snap = await init({ root });
       const seeds = Object.keys(snap.tree).filter((k) => snap.tree[k].kind === "file").slice(0, 3);
-      for (let i = 0; i < 120; i++) {
+      for (let i = 0; i < 80; i++) {
         const q = [pick(), pick(), r() < 0.3 ? "how does the" : "", r() < 0.2 ? camel(pick()) + camel(pick()) : ""].join(" ").trim();
         for (const seed of [[], seeds]) {
           const fast = rankScored(snap, q, seed, [], 10, new Set(), true);

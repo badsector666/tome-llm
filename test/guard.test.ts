@@ -8,10 +8,12 @@ import { PROFILES, apiParams, claudeCodeSettings } from "../src/profile/table.ts
 import { formatStats, byTool } from "../src/stats/report.ts";
 import { logCall, readCalls } from "../src/stats/log.ts";
 import { init } from "../src/snapshot/init.ts";
+import { cli as runCli } from "./cli-harness.ts";
 import { withProject, SAMPLE } from "./helpers.ts";
 
 const MAIN = join(import.meta.dir, "../src/cli/main.ts");
-const cli = (root: string, args: string[], input?: string) => spawnSync("bun", [MAIN, ...args], { cwd: root, input, encoding: "utf8" });
+const cli = (root: string, args: string[]) => runCli(root, args);
+const cliStdin = (root: string, args: string[], input: string) => spawnSync("bun", [MAIN, ...args], { cwd: root, input, encoding: "utf8" });
 const big = (n: number) => Array.from({ length: n }, (_, i) => `line ${i}`).join("\n");
 
 describe("hook decisions", () => {
@@ -30,7 +32,7 @@ describe("hook decisions", () => {
   }));
   test("blocked calls are logged for tuning", () => withProject({ ...SAMPLE, "huge.ts": big(1500) }, async (root) => {
     mkdirSync(join(root, ".tome"));
-    const r = cli(root, ["hook", "pretool"], JSON.stringify({ tool_name: "Read", cwd: root, tool_input: { file_path: "huge.ts" } }));
+    const r = cliStdin(root, ["hook", "pretool"], JSON.stringify({ tool_name: "Read", cwd: root, tool_input: { file_path: "huge.ts" } }));
     expect(r.status).toBe(2);
     expect(readCalls(root).some((c) => c.tool === "hook_block_Read")).toBe(true);
   }));
@@ -51,22 +53,22 @@ describe("hook install", () => {
     expect(mergeHooks({}, false)).toEqual({});
   });
   test("--shared writes settings.json instead", () => withProject(SAMPLE, async (root) => {
-    expect(cli(root, ["hooks", "install", "--shared"]).status).toBe(0);
+    expect((await cli(root, ["hooks", "install", "--shared"])).status).toBe(0);
     expect(existsSync(join(root, ".claude/settings.json"))).toBe(true);
     expect(existsSync(join(root, ".claude/settings.local.json"))).toBe(false);
   }));
   test("CLI install/uninstall writes .claude/settings.local.json", () => withProject(SAMPLE, async (root) => {
     mkdirSync(join(root, ".claude"));
     writeFileSync(join(root, ".claude/settings.local.json"), JSON.stringify({ model: "keep" }));
-    expect(cli(root, ["hooks", "install"]).status).toBe(0);
+    expect((await cli(root, ["hooks", "install"])).status).toBe(0);
     const s = JSON.parse(readFileSync(join(root, ".claude/settings.local.json"), "utf8"));
     expect(s.model).toBe("keep");
     expect(s.hooks.PreToolUse[0].matcher).toBe("Write|Read");
-    cli(root, ["hooks", "uninstall"]);
+    await cli(root, ["hooks", "uninstall"]);
     expect(JSON.parse(readFileSync(join(root, ".claude/settings.local.json"), "utf8"))).toEqual({ model: "keep" });
   }));
   test("hook command blocks with exit 2 and a message", () => withProject({ ...SAMPLE, "huge.ts": big(1500) }, async (root) => {
-    const r = cli(root, ["hook", "pretool"], JSON.stringify({ tool_name: "Read", cwd: root, tool_input: { file_path: "huge.ts" } }));
+    const r = cliStdin(root, ["hook", "pretool"], JSON.stringify({ tool_name: "Read", cwd: root, tool_input: { file_path: "huge.ts" } }));
     expect(r.status).toBe(2);
     expect(r.stderr).toContain("tome slice");
   }));
@@ -84,10 +86,10 @@ describe("profile", () => {
   test("--write merges env only", () => withProject(SAMPLE, async (root) => {
     mkdirSync(join(root, ".claude"));
     writeFileSync(join(root, ".claude/settings.local.json"), JSON.stringify({ model: "keep", env: { A: "1" } }));
-    expect(cli(root, ["profile", "mid", "--write"]).status).toBe(0);
+    expect((await cli(root, ["profile", "mid", "--write"])).status).toBe(0);
     const s = JSON.parse(readFileSync(join(root, ".claude/settings.local.json"), "utf8"));
     expect(s).toEqual({ model: "keep", effortLevel: "medium", maxEffortLevel: "medium", env: { A: "1", MAX_THINKING_TOKENS: "4000", CLAUDE_CODE_MAX_OUTPUT_TOKENS: "8000" } });
-    expect(cli(root, ["profile", "bogus"]).status).toBe(1);
+    expect((await cli(root, ["profile", "bogus"])).status).toBe(1);
   }));
 });
 
@@ -100,8 +102,8 @@ describe("stats", () => {
     const calls = readCalls(root);
     expect(byTool(calls).length).toBe(2);
     expect(formatStats(calls)).toContain("lane");
-    expect(cli(root, ["stats"]).stdout).toContain("tome_task");
-    cli(root, ["stats", "--reset"]);
+    expect((await cli(root, ["stats"])).stdout).toContain("tome_task");
+    await cli(root, ["stats", "--reset"]);
     expect(existsSync(join(root, ".tome/stats.jsonl"))).toBe(false);
   }));
 });
@@ -109,9 +111,9 @@ describe("stats", () => {
 describe("CLI value flags (regression)", () => {
   test("replace --old/--new and edit --expect parse as values", () => withProject(SAMPLE, async (root) => {
     await init({ root });
-    expect(cli(root, ["replace", "src/auth/token.ts", "--old", "3600", "--new", "7200"]).status).toBe(0);
+    expect((await cli(root, ["replace", "src/auth/token.ts", "--old", "3600", "--new", "7200"])).status).toBe(0);
     expect(readFileSync(join(root, "src/auth/token.ts"), "utf8")).toContain("7200");
-    const r = cli(root, ["edit", "src/auth/token.ts:signToken", "--expect", "h:deadbeef"], "export function signToken(id: string) {\n  return id;\n}");
+    const r = cliStdin(root, ["edit", "src/auth/token.ts:signToken", "--expect", "h:deadbeef"], "export function signToken(id: string) {\n  return id;\n}");
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("stale");
   }));

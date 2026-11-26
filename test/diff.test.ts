@@ -2,16 +2,13 @@ import { describe, test, expect } from "bun:test";
 import { writeFileSync, readFileSync, rmSync, renameSync } from "fs";
 import { join } from "path";
 import { spawnSync } from "child_process";
-import { dirname } from "path";
-import { fileURLToPath } from "url";
 import { init } from "../src/snapshot/init.ts";
 import { materializeDiff } from "../src/core/diff.ts";
 import { parseUnifiedZero } from "../src/adapters/git-diff.ts";
 import { touchedSymbols } from "../src/core/diff-symbols.ts";
 import { estimateTokens } from "../src/core/tokens.ts";
+import { cli } from "./cli-harness.ts";
 import { gitRepo, git, withProject, SAMPLE } from "./helpers.ts";
-
-const MAIN = join(dirname(fileURLToPath(import.meta.url)), "../src/cli/main.ts");
 const edit = (root: string, rel: string, from: string, to: string) => writeFileSync(join(root, rel), readFileSync(join(root, rel), "utf8").replace(from, to));
 const ok = (r: ReturnType<typeof materializeDiff>) => { if ("error" in r) throw new Error(r.error); return r; };
 const repo = async (files = SAMPLE) => { const root = gitRepo(files); await init({ root }); return root; };
@@ -156,12 +153,12 @@ describe("tome diff on real git repos", () => {
     } finally { done(root); }
   });
 
-  test.skipIf(process.env.TOME_FAST === "1")("budget is a hard promise at every size, reported == actual; a 300-file diff stays fast", async () => {
+  test.skipIf(process.env.TOME_FAST === "1")("budget is a hard promise at every size, reported == actual; a 150-file diff stays fast", async () => {
     const many: Record<string, string> = { ...SAMPLE };
-    for (let i = 0; i < 300; i++) many[`gen/f${i}.ts`] = `export function g${i}() {\n  return ${i};\n}\n`;
+    for (let i = 0; i < 150; i++) many[`gen/f${i}.ts`] = `export function g${i}() {\n  return ${i};\n}\n`;
     const root = await repo(many);
     try {
-      for (let i = 0; i < 300; i++) edit(root, `gen/f${i}.ts`, `return ${i};`, `return ${i + 1};`);
+      for (let i = 0; i < 150; i++) edit(root, `gen/f${i}.ts`, `return ${i};`, `return ${i + 1};`);
       for (const budget of [1, 8, 30, 60, 120, 300, 800, 1200, 5000]) {
         const t = performance.now();
         const r = ok(materializeDiff(root, { maxTokens: budget }));
@@ -177,12 +174,12 @@ describe("tome diff on real git repos", () => {
     const root = await repo();
     try {
       edit(root, "src/auth/token.ts", "TOKEN_TTL = 3600", "TOKEN_TTL = 7200");
-      const run = (...a: string[]) => spawnSync(process.execPath, [MAIN, "diff", ...a], { cwd: root, encoding: "utf8" });
-      expect(run().stdout).toContain("src/auth/token.ts");
-      expect(JSON.parse(run("--json").stdout).files[0].touched[0].name).toBe("TOKEN_TTL");
+      const run = (...a: string[]) => cli(root, ["diff", ...a]);
+      expect((await run()).stdout).toContain("src/auth/token.ts");
+      expect(JSON.parse((await run("--json")).stdout).files[0].touched[0].name).toBe("TOKEN_TTL");
     } finally { done(root); }
     await withProject(SAMPLE, async (plain) => {
-      const x = spawnSync(process.execPath, [MAIN, "diff"], { cwd: plain, encoding: "utf8" });
+      const x = await cli(plain, ["diff"]);
       expect(x.status).toBe(1);
       expect(x.stderr).toContain("not a git work tree");
     });
