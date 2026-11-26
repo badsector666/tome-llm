@@ -17,3 +17,6 @@ jobs:
         run: npm install -g typescript@5
       - name: Every command under 60s
         run: bun run ci:fast
+      - name: Full property suite under 60s
+        run: bun run test:full
+        timeout-minutes: 1
