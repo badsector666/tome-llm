@@ -34,16 +34,16 @@ Requires [Bun](https://bun.sh) ≥ 1.0 to run from source. No `npm install` step
 The published package ships prebuilt ESM bundles and runs on **Bun ≥ 1.0** (Bun is both the build and runtime):
 
 ```bash
-bun add -g tome           # or: bunx tome init
+bun add -g tome-llm       # or: bunx tome-llm init
 tome init
 tome task "fix login bug"
 ```
 
 ```ts
-import { init, update, materialize } from "tome";
+import { init, update, materialize } from "tome-llm";
 ```
 
-Build the bundle locally with `bun run build` (output in `dist/`). `npm install -g tome` also works when Bun is on PATH.
+Build the bundle locally with `bun run build` (output in `dist/`). `npm install -g tome-llm` also works when Bun is on PATH.
 
 ## Guarantees
 
@@ -63,7 +63,7 @@ tome_refs      tome_rename  tome_check     tome_batch
 ```
 
 ```json
-{ "mcpServers": { "tome": { "command": "bunx", "args": ["tome", "mcp"] } } }
+{ "mcpServers": { "tome": { "command": "bunx", "args": ["tome-llm", "mcp"] } } }
 ```
 
 From source: `{ "command": "bun", "args": ["/path/to/tome/src/cli/main.ts", "mcp"] }`.
@@ -71,7 +71,7 @@ From source: `{ "command": "bun", "args": ["/path/to/tome/src/cli/main.ts", "mcp
 ## Programmatic
 
 ```ts
-import { detect, init, update, materialize, positionString, gitDelta } from "tome";
+import { detect, init, update, materialize, positionString, gitDelta } from "tome-llm";
 
 if (!detect().ready) await init();
 await update();                       // cheap incremental

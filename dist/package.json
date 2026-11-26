@@ -1,5 +1,5 @@
 {
-  "name": "tome",
+  "name": "tome-llm",
   "version": "1.7.0",
   "description": "Zero-dependency tool that gives any LLM a precise position in a codebase within a hard token budget",
   "type": "module",

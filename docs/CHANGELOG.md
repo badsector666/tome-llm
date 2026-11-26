@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **npm name**: published as `tome-llm` (`tome` was taken); the installed binary is still `tome`.
 - **Windows correctness**: `writeAtomic` retries and replaces when rename hits EPERM; stress rounds skip symlinks, filenames and CLI argument lengths the platform forbids; harnesses use `fileURLToPath` instead of URL pathnames (no more doubled drive letters).
 - **Ranking**: the exact-name bonus is word-order invariant, so "parse user" and "user parse" rank the same.
 - **Kotlin extraction**: multi-line expression bodies (`fun f() = try { … } catch { … }`) now end on their last line; end-exact improved from 98.2% to 98.7% on the local Kotlin corpus.
