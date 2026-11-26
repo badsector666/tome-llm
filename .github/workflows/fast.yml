@@ -13,5 +13,7 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
+      - name: TypeScript 5 for the AST oracle
+        run: npm install -g typescript@5
       - name: Every command under 60s
         run: bun run ci:fast
