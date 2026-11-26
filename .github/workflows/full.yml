@@ -29,6 +29,8 @@ jobs:
         run: bun run bench:oracle:full
       - name: Peer comparison
         timeout-minutes: 10
+        env:
+          CBM_INDEX: "1"
         run: bun run bench:full
       - name: Language accuracy
         timeout-minutes: 15

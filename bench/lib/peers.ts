@@ -215,7 +215,7 @@ export function runMcpCodebaseIndex(root: string): PeerResult {
       };
     }
     // Probe import
-    const probe = runCmd(py, ["-c", "import mcp_codebase_index"], root, 15_000);
+    const probe = runCmd(py, ["-c", "import mcp_codebase_index.project_indexer"], root, 15_000);
     if (probe.status !== 0) {
       return {
         tool: "mcp-codebase-index",
@@ -226,35 +226,35 @@ export function runMcpCodebaseIndex(root: string): PeerResult {
     }
   }
 
-  // Tool surface varies by fork. We record index time + a generic "stats" style call if present.
-  // Prefer measuring index build as the comparable "init".
-  const idx = runCmd(
-    bin || "python3",
-    bin
-      ? ["index", "--root", root]
-      : ["-m", "mcp_codebase_index", "index", "--root", root],
-    root,
-    300_000
-  );
-
-  if (idx.status !== 0) {
+  // The package is an MCP server, not an `index` CLI. Build the index through its
+  // programmatic API so the measured work matches Tome's `init`.
+  const script = `
+import sys, time
+from mcp_codebase_index.project_indexer import ProjectIndexer
+t = time.perf_counter()
+idx = ProjectIndexer(sys.argv[1]).index()
+print(f"FILES={len(idx.files) if hasattr(idx, 'files') else 0} MS={round((time.perf_counter()-t)*1000)}")
+`;
+  const tmp = join(RESULTS_DIR, "_mci_probe.py");
+  try { mkdirSync(RESULTS_DIR, { recursive: true }); writeFileSync(tmp, script); } catch {}
+  const idx = runCmd(py || "python3", [tmp, root], root, 300_000);
+  const m = (idx.stdout || "").match(/FILES=(\d+)\s+MS=(\d+)/);
+  if (!m) {
     return {
       tool: "mcp-codebase-index",
       status: "error",
       ms: idx.ms,
       error: (idx.stderr || idx.stdout || "index failed").slice(0, 300),
-      note: "CLI shape differs across forks; install the MikeRecognex zero-dep fork for best match.",
+      note: "Programmatic index build failed; check the installed fork.",
     };
   }
-
-  // No universal token field — approximate by counting response size if any query ran.
   return {
     tool: "mcp-codebase-index",
     status: "ok",
-    ms: idx.ms,
+    ms: parseInt(m[2], 10),
     tokens: undefined,
-    extra: { indexed: true },
-    note: "Index built. Structural queries are interactive MCP — fill token columns manually from client logs.",
+    extra: { indexed: true, files: parseInt(m[1], 10) },
+    note: "Index built via programmatic API. Queries are interactive MCP — token columns need client logs.",
   };
 }
 
@@ -272,7 +272,7 @@ export function runTZero(root: string): PeerResult {
   }
   const probe = runCmd(
     py,
-    ["-c", "import tzero_v3,tzero; print('ok')"],
+    ["-c", "import tzero.tzero_v3; print('ok')"],
     root,
     15_000
   );
@@ -291,7 +291,7 @@ import sys, os
 from pathlib import Path
 root = Path(sys.argv[1])
 try:
-    from tzero_v3 import TokenReducer, count_tokens_precise
+    from tzero.tzero_v3 import TokenReducer, count_tokens_precise
 except Exception as e:
     print("ERR", e)
     sys.exit(2)
