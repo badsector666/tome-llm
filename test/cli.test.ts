@@ -1,12 +1,9 @@
 import { describe, test, expect } from "bun:test";
-import { execFileSync } from "child_process";
-import { dirname, join } from "path";
-import { fileURLToPath } from "url";
+import { join } from "path";
 import { parseArgs } from "../src/cli/args.ts";
 import { init } from "../src/snapshot/init.ts";
+import { cli } from "./cli-harness.ts";
 import { withProject, SAMPLE } from "./helpers.ts";
-
-const MAIN = join(dirname(fileURLToPath(import.meta.url)), "../src/cli/main.ts");
 
 describe("parseArgs", () => {
   test("flag values never leak into the query", () => {
@@ -37,10 +34,8 @@ describe("tome CLI", () => {
   test("`focus login --budget 300 --json` searches for 'login', not 'login 300'", () =>
     withProject(SAMPLE, async (root) => {
       await init({ root });
-      const out = execFileSync(process.execPath, [MAIN, "focus", "login", "--budget", "300", "--json"], {
-        cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
-      });
-      const json = JSON.parse(out);
+      const { stdout } = await cli(root, ["focus", "login", "--budget", "300", "--json"]);
+      const json = JSON.parse(stdout);
       expect(json.receipt.query).toBe("login");
       expect(json.receipt.budget).toBe(300);
       expect(json.usedTokens).toBeLessThanOrEqual(300);
@@ -49,11 +44,9 @@ describe("tome CLI", () => {
   test("`slice` prints a symbol body", () =>
     withProject(SAMPLE, async (root) => {
       await init({ root });
-      const out = execFileSync(process.execPath, [MAIN, "slice", "src/auth/token.ts:signToken"], {
-        cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
-      });
-      expect(out.includes("signToken")).toBe(true);
-      expect(out.includes("verifyToken")).toBe(false);
+      const { stdout } = await cli(root, ["slice", "src/auth/token.ts:signToken"]);
+      expect(stdout.includes("signToken")).toBe(true);
+      expect(stdout.includes("verifyToken")).toBe(false);
     }));
 
   test("`cascade --plan` runs a custom JSON definition", () =>
@@ -67,10 +60,8 @@ describe("tome CLI", () => {
           { id: "detail", goal: "read the code", budget: 120, query: "login token", bodies: true },
         ],
       }));
-      const out = execFileSync(process.execPath, [MAIN, "cascade", "--plan", "plan.json", "--json"], {
-        cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
-      });
-      const json = JSON.parse(out);
+      const { stdout } = await cli(root, ["cascade", "--plan", "plan.json", "--json"]);
+      const json = JSON.parse(stdout);
       expect(json.id).toBe("review");
       expect(json.phases.map((p: any) => p.id)).toEqual(["map", "detail"]);
       expect(json.usedTokens).toBeLessThanOrEqual(200);

@@ -3,10 +3,8 @@
 import { detect } from "../snapshot/detect.ts";
 import { init } from "../snapshot/init.ts";
 import { update } from "../snapshot/update.ts";
-import { watch } from "../snapshot/watch.ts";
 import { positionString } from "../core/focus.ts";
 import { gitDelta } from "../adapters/git.ts";
-import { writeGuides } from "../agents/write.ts";
 import type { Args } from "./args.ts";
 
 export function requireReady(root: string): void {
@@ -24,7 +22,10 @@ export async function cmdStatus(root: string) {
 
 export async function cmdInit(root: string, a: Args) {
   const snap = await init({ root, force: a.has("--force"), human: a.has("--human") });
-  if (a.has("--agents")) for (const g of writeGuides(root)) console.error(`${g.file}: ${g.action}`);
+  if (a.has("--agents")) {
+    const { writeGuides } = await import("../agents/write.ts");
+    for (const g of writeGuides(root)) console.error(`${g.file}: ${g.action}`);
+  }
   console.log(JSON.stringify({
     ok: true, hash: snap.hash, files: snap.stats.files,
     symbols: snap.stats.symbols, bytes: snap.stats.bytes,
@@ -47,6 +48,7 @@ export function cmdPosition(root: string) {
 }
 
 export async function cmdWatch(root: string, a: Args) {
+  const { watch } = await import("../snapshot/watch.ts");
   const w = watch({ root, human: a.has("--human") });
   process.on("SIGINT", () => { w.close(); process.exit(0); });
   await new Promise(() => {});

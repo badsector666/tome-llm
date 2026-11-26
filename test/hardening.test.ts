@@ -102,7 +102,7 @@ describe("L5 structure and verify", () => {
     expect(editSymbol(root, "src/auth/token.ts:signToken", 'export function signToken(id: string) {\n  return "{" + id;\n}').ok).toBe(true);
   }));
   const pkg = (script: string) => ({ ...SAMPLE, "package.json": JSON.stringify({ name: "p", scripts: { typecheck: script } }) });
-  test("verify rolls back an edit that makes the check fail", () => withProject(pkg("node -e \"process.exit(require('fs').readFileSync('src/util/format.ts','utf8').includes('BREAK')?1:0)\""), async (root) => {
+  test("verify rolls back an edit that makes the check fail", () => withProject(pkg("bun -e \"process.exit(require('fs').readFileSync('src/util/format.ts','utf8').includes('BREAK')?1:0)\""), async (root) => {
     await init({ root });
     const before = read(root, "src/util/format.ts");
     const bad = withVerify(root, "src/util/format.ts", () => editSymbol(root, "src/util/format.ts:pad", 'export function pad(n: number) {\n  return "BREAK";\n}'));
@@ -112,7 +112,7 @@ describe("L5 structure and verify", () => {
     const good = withVerify(root, "src/util/format.ts", () => editSymbol(root, "src/util/format.ts:pad", "export function pad(n: number) {\n  return String(n);\n}"));
     expect(good.text).toContain("verified:typecheck");
   }), 30000);
-  test("verify keeps the edit when the check already failed before it", () => withProject(pkg("node -e \"process.exit(1)\""), async (root) => {
+  test("verify keeps the edit when the check already failed before it", () => withProject(pkg("bun -e \"process.exit(1)\""), async (root) => {
     const r = withVerify(root, "src/util/format.ts", () => editSymbol(root, "src/util/format.ts:pad", "export function pad(n: number) {\n  return String(n);\n}"));
     expect(r.ok).toBe(true);
     expect(r.text).toContain("already failed");

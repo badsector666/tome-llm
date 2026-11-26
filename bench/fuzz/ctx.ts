@@ -2,6 +2,7 @@
 
 import { readFileSync, writeFileSync } from "fs";
 import { join } from "path";
+import { writes, clearWrites } from "./trace.ts";
 import { extractSymbolsFor } from "../../src/extract/lang.ts";
 import type { Rng } from "./rng.ts";
 
@@ -11,12 +12,20 @@ export type Report = {
   invalid: Record<string, { accepted: number; invalid: number }>; // oracle: accepted edits whose result has more syntax errors than before
   oracle: boolean; samples: string[];
 };
-export type Ctx = { root: string; files: string[]; orig: Map<string, string>; r: Rng; rep: Report };
+export type Ctx = { root: string; files: string[]; orig: Map<string, string>; dirty: Set<string>; r: Rng; rep: Report };
 
 export const read = (c: Ctx, p: string) => readFileSync(join(c.root, p), "utf8");
-export const snap = (c: Ctx) => new Map(c.files.map((p) => [p, read(c, p)]));
-export const changed = (c: Ctx, before: Map<string, string>) => c.files.filter((p) => read(c, p) !== before.get(p));
-export const restore = (c: Ctx) => { for (const p of changed(c, c.orig)) writeFileSync(join(c.root, p), c.orig.get(p)!); };
+export const snap = (c: Ctx, paths: string[] = c.files) => new Map(paths.map((p) => [p, read(c, p)]));
+export const changed = (c: Ctx, before: Map<string, string>) => {
+  const diff = [...before.keys()].filter((p) => read(c, p) !== before.get(p));
+  for (const p of c.files) if (writes.has(join(c.root, p))) c.dirty.add(p);
+  return diff;
+};
+export const restore = (c: Ctx) => {
+  for (const p of c.dirty) writeFileSync(join(c.root, p), c.orig.get(p)!);
+  c.dirty.clear();
+  clearWrites();
+};
 export const bad = (c: Ctx, op: string, msg: string) => c.rep.violations.push(`[${op}] ${msg}`);
 export const count = (c: Ctx, op: string, ok: boolean) => { const o = (c.rep.byOp[op] ??= { accepted: 0, rejected: 0 }); ok ? o.accepted++ : o.rejected++; };
 

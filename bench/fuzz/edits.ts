@@ -15,7 +15,7 @@ function judge(c: Ctx, op: string, ok: boolean, before: Map<string, string>, pat
   const diff = changed(c, before);
   if (!ok && diff.length) return bad(c, op, `rejected but wrote ${diff.join(",")}`);
   if (!ok) return;
-  if (diff.some((p) => p !== path)) bad(c, op, `touched other files: ${diff.join(",")}`);
+  if ([...c.dirty].some((p) => p !== path)) bad(c, op, `touched other files: ${[...c.dirty].join(",")}`);
   const b = before.get(path)!, a = read(c, path);
   if (a !== b && !sameBalance(path, b, a)) bad(c, op, `accepted with changed bracket balance in ${path}`);
   if (/\r/.test(a) !== /\r/.test(b)) bad(c, op, `line endings changed in ${path}`);
@@ -27,7 +27,7 @@ function judge(c: Ctx, op: string, ok: boolean, before: Map<string, string>, pat
 export function fuzzEdit(c: Ctx) {
   const p = pickSymbol(c); if (!p) return;
   const lines = p.text.split("\n"), body = lines.slice(p.sym.start - 1, p.sym.end).join("\n");
-  const kind = c.r.pick([...KINDS]), before = snap(c);
+  const kind = c.r.pick([...KINDS]), before = snap(c, [p.path]);
   const res = editSymbol(c.root, `${p.path}:${p.sym.name}`, mutate(body, kind, c.r));
   judge(c, "edit", res.ok, before, p.path, kind);
   if (kind === "none" && res.ok && changed(c, before).length) bad(c, "edit", `identity edit changed ${p.path}`);
@@ -38,21 +38,21 @@ export function fuzzInsert(c: Ctx) {
   const p = pickSymbol(c); if (!p) return;
   const ext = p.path.split(".").pop(), n = c.r.int(1e6);
   const snip = ({ py: `def fz${n}(a):\n    return a`, go: `func fz${n}(a int) int {\n\treturn a\n}`, java: `static int fz${n}(int a) {\n  return a;\n}`, rb: `def fz${n}(a)\n  a\nend` } as any)[ext!] ?? `export function fz${n}(a: number) {\n  return a;\n}`;
-  const kind = c.r.pick([...KINDS]), before = snap(c);
+  const kind = c.r.pick([...KINDS]), before = snap(c, [p.path]);
   const res = insertAfter(c.root, `${p.path}:${p.sym.name}`, mutate(snip, kind, c.r));
   judge(c, "insert", res.ok, before, p.path, `insert:${kind}`);
 }
 
 export function fuzzDelete(c: Ctx) {
   const p = pickSymbol(c); if (!p) return;
-  const before = snap(c);
+  const before = snap(c, [p.path]);
   judge(c, "delete", deleteSymbol(c.root, `${p.path}:${p.sym.name}`, c.r.next() < 0.3).ok, before, p.path);
 }
 
 export function fuzzReplace(c: Ctx) {
   const path = c.r.pick(c.files), text = c.orig.get(path)!, lines = text.split("\n").filter((l) => l.trim().length > 12);
   if (!lines.length) return;
-  const old = c.r.pick(lines).trim(), kind = c.r.pick([...KINDS]), before = snap(c), repl = mutate(old, kind, c.r);
+  const old = c.r.pick(lines).trim(), kind = c.r.pick([...KINDS]), before = snap(c, [path]), repl = mutate(old, kind, c.r);
   const res = replaceText(c.root, path, old, repl);
   judge(c, "replace", res.ok, before, path);
   const at = text.indexOf(old);

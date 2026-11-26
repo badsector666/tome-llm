@@ -1,17 +1,14 @@
 import { describe, test, expect } from "bun:test";
 import { writeFileSync, readFileSync, symlinkSync, lstatSync, existsSync, chmodSync, statSync, mkdtempSync, rmSync, readdirSync } from "fs";
 import { tmpdir } from "os";
-import { join, dirname } from "path";
-import { fileURLToPath } from "url";
-import { spawnSync } from "child_process";
+import { join } from "path";
 import { mergeBlock, BEGIN, END } from "../src/agents/merge.ts";
 import { projectInfo, renderAgents, renderLlms } from "../src/agents/render.ts";
 import { writeGuides } from "../src/agents/write.ts";
 import { estimateTokens } from "../src/core/tokens.ts";
 import { TOOLS } from "../src/adapters/mcp/definitions.ts";
+import { cli } from "./cli-harness.ts";
 import { withProject, SAMPLE } from "./helpers.ts";
-
-const MAIN = join(dirname(fileURLToPath(import.meta.url)), "../src/cli/main.ts");
 const BODY = "## Tome\nline one\nline two";
 const strip = (t: string) => t.replace(new RegExp(`${BEGIN}[\\s\\S]*?${END}`, "g"), "");
 
@@ -167,16 +164,16 @@ describe("writeGuides", () => {
 
   test("CLI: agents writes, --check exits 1 when stale and 0 when current, --only limits files, init --agents does both", () =>
     withProject(SAMPLE, async (root) => {
-      const run = (...a: string[]) => spawnSync(process.execPath, [MAIN, ...a], { cwd: root, encoding: "utf8" });
-      expect(run("agents", "--check").status).toBe(1);
-      expect(run("agents", "--only", "agents").status).toBe(0);
+      const run = (...a: string[]) => cli(root, a);
+      expect((await run("agents", "--check")).status).toBe(1);
+      expect((await run("agents", "--only", "agents")).status).toBe(0);
       expect(existsSync(join(root, "AGENTS.md"))).toBe(true);
       expect(existsSync(join(root, "llms.txt"))).toBe(false);
-      expect(run("agents").status).toBe(0);
-      expect(run("agents", "--check").status).toBe(0);
+      expect((await run("agents")).status).toBe(0);
+      expect((await run("agents", "--check")).status).toBe(0);
       rmSync(join(root, "AGENTS.md"));
       rmSync(join(root, "llms.txt"));
-      const init = run("init", "--agents");
+      const init = await run("init", "--agents");
       expect(init.status).toBe(0);
       expect(existsSync(join(root, "AGENTS.md")) && existsSync(join(root, ".tome/snapshot.json"))).toBe(true);
     }), 30000);

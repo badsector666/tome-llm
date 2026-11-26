@@ -57,10 +57,10 @@ describe("rename", () => {
 
 describe("check", () => {
   const pkg = (script: string) => ({ ...SAMPLE, "package.json": JSON.stringify({ name: "p", scripts: { test: script } }) });
-  test("PASS is one line", () => withProject(pkg("node -e \"process.exit(0)\""), async (root) => {
+  test("PASS is one line", () => withProject(pkg("bun -e \"process.exit(0)\""), async (root) => {
     expect(runCheck(root, "test").text).toMatch(/^PASS test \(/);
   }));
-  test("FAIL digest is capped, has the verdict and the symbol", () => withProject(pkg("node -e \"console.error('Error: boom at src/auth/token.ts:3'); for(let i=0;i<400;i++)console.log('noise '+i); process.exit(1)\""), async (root) => {
+  test("FAIL digest is capped, has the verdict and the symbol", () => withProject(pkg("bun -e \"console.error('Error: boom at src/auth/token.ts:3'); for(let i=0;i<400;i++)console.log('noise '+i); process.exit(1)\""), async (root) => {
     await init({ root });
     const r = runCheck(root, "test", 120);
     expect(r.ok).toBe(false);

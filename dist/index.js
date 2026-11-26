@@ -2,7 +2,7 @@
 // src/version.ts
 var VERSION = "1.7.0";
 // src/snapshot/detect.ts
-import { existsSync as existsSync2 } from "fs";
+import { existsSync } from "fs";
 
 // src/snapshot/paths.ts
 import { join } from "path";
@@ -16,7 +16,7 @@ function getSnapshotPath(root = process.cwd()) {
 }
 
 // src/snapshot/store.ts
-import { readFileSync, existsSync, statSync as statSync2, openSync, readSync, closeSync } from "fs";
+import { readFileSync, statSync as statSync2, openSync, readSync, closeSync } from "fs";
 
 // src/snapshot/fsutil.ts
 import { writeFileSync, renameSync, readdirSync, unlinkSync, mkdirSync, rmSync, statSync } from "fs";
@@ -24,6 +24,7 @@ import { join as join2, dirname, basename } from "path";
 var LOCK_STALE_MS = 1e4;
 var sleepCell = new Int32Array(new SharedArrayBuffer(4));
 var sleep = (ms) => void Atomics.wait(sleepCell, 0, 0, ms);
+var writeHook;
 function writeAtomic(file, data) {
   mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
@@ -36,6 +37,7 @@ function writeAtomic(file, data) {
     for (let i = 0;i < 20; i++) {
       try {
         renameSync(tmp, file);
+        writeHook?.(file);
         return;
       } catch (e2) {
         if (e2?.code !== "EPERM" && e2?.code !== "EBUSY")
@@ -46,6 +48,7 @@ function writeAtomic(file, data) {
     rmSync(file, { force: true });
     renameSync(tmp, file);
   }
+  writeHook?.(file);
 }
 function alive(pid) {
   try {
@@ -136,10 +139,6 @@ function remember(file, snap) {
 }
 function loadSnapshot(root = process.cwd()) {
   const p = getSnapshotPath(root);
-  if (!existsSync(p)) {
-    cache.delete(p);
-    return null;
-  }
   try {
     const hit = cache.get(p);
     if (hit && hit.sig === signature(p)) {
@@ -168,19 +167,13 @@ function saveSnapshot(root, snap) {
 
 // src/snapshot/detect.ts
 function detect(root = process.cwd()) {
-  if (!existsSync2(getSnapshotPath(root))) {
-    return {
-      ready: false,
-      root,
-      message: "Tome not initialized. Run `tome init` or call init()."
-    };
-  }
   const snap = loadSnapshot(root);
   if (!snap) {
+    const missing = !existsSync(getSnapshotPath(root));
     return {
       ready: false,
       root,
-      message: "Corrupt .tome/snapshot.json. Re-run `tome init --force`."
+      message: missing ? "Tome not initialized. Run `tome init` or call init()." : "Corrupt .tome/snapshot.json. Re-run `tome init --force`."
     };
   }
   return {
@@ -201,7 +194,7 @@ import { join as join4, extname } from "path";
 
 // src/adapters/git.ts
 import { execFileSync } from "child_process";
-import { existsSync as existsSync3 } from "fs";
+import { existsSync as existsSync2 } from "fs";
 import { join as join3 } from "path";
 function run(args, cwd) {
   try {
@@ -229,7 +222,7 @@ function parsePorcelainZ(out) {
   return paths;
 }
 function gitDelta(root = process.cwd()) {
-  if (!existsSync3(join3(root, ".git"))) {
+  if (!existsSync2(join3(root, ".git"))) {
     return { available: false, changed: [], message: "not a git repo" };
   }
   const head = run(["rev-parse", "--short", "HEAD"], root).trim();
@@ -253,7 +246,7 @@ function gitFileSet(root) {
 }
 var BULK_COMMIT_FILES = 30;
 function gitLogPaths(root, n = 20) {
-  if (!existsSync3(join3(root, ".git")))
+  if (!existsSync2(join3(root, ".git")))
     return [];
   const out = run(["log", "--name-only", "--pretty=format:%x00", "-n", String(n)], root);
   const set = new Set;
@@ -2525,7 +2518,7 @@ async function buildSnapshot(root, prev) {
 }
 
 // src/snapshot/housekeeping.ts
-import { writeFileSync as writeFileSync2, existsSync as existsSync4, readFileSync as readFileSync3, appendFileSync } from "fs";
+import { writeFileSync as writeFileSync2, existsSync as existsSync3, readFileSync as readFileSync3, appendFileSync } from "fs";
 import { join as join6 } from "path";
 function writeHumanSummary(root, snap) {
   const top = Object.keys(snap.tree).filter((k) => !k.includes("/")).slice(0, 40).map((k) => `- ${k}${snap.tree[k].kind === "dir" ? "/" : ""}`);
@@ -2545,7 +2538,7 @@ function writeHumanSummary(root, snap) {
 }
 function ensureGitignore(root) {
   const gi = join6(root, ".gitignore");
-  if (!existsSync4(gi))
+  if (!existsSync3(gi))
     return;
   if (readFileSync3(gi, "utf8").includes(".tome"))
     return;
@@ -3197,7 +3190,7 @@ ${blocks.join(`
 }
 
 // src/core/history.ts
-import { existsSync as existsSync5, readFileSync as readFileSync4 } from "fs";
+import { existsSync as existsSync4, readFileSync as readFileSync4 } from "fs";
 import { join as join8 } from "path";
 var HIST = "history.json";
 var MAX = 12;
@@ -3221,7 +3214,7 @@ function sanitize(raw) {
 }
 function loadHistory(root = process.cwd()) {
   const p = join8(getTomeDir(root), HIST);
-  if (!existsSync5(p))
+  if (!existsSync4(p))
     return [];
   try {
     return sanitize(JSON.parse(readFileSync4(p, "utf8")));
@@ -3337,7 +3330,7 @@ function materializeWithReceipt(root, req = {}) {
   return { mat, receiptText: formatReceipt(mat.receipt) };
 }
 // src/core/slice.ts
-import { readFileSync as readFileSync5, statSync as statSync3, existsSync as existsSync6, realpathSync } from "fs";
+import { readFileSync as readFileSync5, statSync as statSync3, existsSync as existsSync5, realpathSync } from "fs";
 import { resolve, relative, isAbsolute } from "path";
 
 // src/edit/ack.ts
@@ -3393,7 +3386,7 @@ function clip(header2, lines2, maxTokens) {
   return { text, used: Math.min(estimateTokens(text), maxTokens) };
 }
 function sliceSymbol(root, ref, maxTokens = 400) {
-  if (!existsSync6(getSnapshotPath(root)))
+  if (!existsSync5(getSnapshotPath(root)))
     return fail2("not-ready");
   if (ref.includes("\x00"))
     return fail2("invalid-path");
@@ -3997,7 +3990,7 @@ function mergeBlock(existing, body2, header2 = "") {
 }
 
 // src/agents/render.ts
-import { existsSync as existsSync7, readFileSync as readFileSync6 } from "fs";
+import { existsSync as existsSync6, readFileSync as readFileSync6 } from "fs";
 import { join as join11, extname as extname2 } from "path";
 
 // src/adapters/mcp/definitions-lane.ts
@@ -4170,7 +4163,7 @@ function projectInfo(root) {
   const bin = typeof pkg.bin === "string" ? [pkg.bin] : pkg.bin && typeof pkg.bin === "object" ? Object.values(pkg.bin).map(str3) : [];
   const entry = [...bin, str3(pkg.main)].filter(Boolean).slice(0, 4);
   const first = (scripts[0]?.[1] ?? "").split(" ")[0];
-  const runner = RUNNERS.find(([f]) => existsSync7(join11(root, f)))?.[1] ?? (["bun", "pnpm", "yarn"].includes(first) ? first : "npm");
+  const runner = RUNNERS.find(([f]) => existsSync6(join11(root, f)))?.[1] ?? (["bun", "pnpm", "yarn"].includes(first) ? first : "npm");
   return { name: str3(pkg.name) || root.split("/").filter(Boolean).pop() || "project", description: str3(pkg.description), dirs, scripts, runner, entry };
 }
 function renderAgents(i) {
@@ -5071,7 +5064,7 @@ function symbolAt(root, line) {
 }
 
 // src/ops/detect-script.ts
-import { existsSync as existsSync8, readFileSync as readFileSync12 } from "fs";
+import { existsSync as existsSync7, readFileSync as readFileSync12 } from "fs";
 import { join as join16 } from "path";
 var ECO = [
   { file: ["Cargo.toml"], name: "cargo", cmds: { test: ["cargo", "test", "-q"], check: ["cargo", "check"], typecheck: ["cargo", "check"], lint: ["cargo", "clippy"], build: ["cargo", "build"] } },
@@ -5093,7 +5086,7 @@ function commandFor(root, script, runner) {
       return { cmd: "make", args: [script], via: "Makefile" };
   } catch {}
   for (const e of ECO)
-    if (e.cmds[script] && e.file.some((f) => existsSync8(join16(root, f))))
+    if (e.cmds[script] && e.file.some((f) => existsSync7(join16(root, f))))
       return { cmd: e.cmds[script][0], args: e.cmds[script].slice(1), via: e.name };
   return null;
 }
@@ -5191,7 +5184,7 @@ function renameSymbol(root, from, to, apply = false, all = false) {
   return { ok: true, text: `ok rename ${old}\u2192${to} ${where}` };
 }
 // src/ops/batch.ts
-import { readFileSync as readFileSync15, existsSync as existsSync9 } from "fs";
+import { readFileSync as readFileSync15, existsSync as existsSync8 } from "fs";
 import { join as join18 } from "path";
 var MAX_OPS = 50;
 var s = (x) => typeof x === "string" ? x : "";
@@ -5224,7 +5217,7 @@ function runBatch(root, ops) {
   const acks = [];
   for (const [i, o] of ops.entries()) {
     for (const p of touched(root, o))
-      if (p && !backup.has(p) && existsSync9(join18(root, p)))
+      if (p && !backup.has(p) && existsSync8(join18(root, p)))
         backup.set(p, readFileSync15(join18(root, p), "utf8"));
     const r = one(root, o ?? {});
     if (!r.ok) {
@@ -5238,7 +5231,7 @@ function runBatch(root, ops) {
 `) };
 }
 // src/hooks/pretool.ts
-import { existsSync as existsSync10, readFileSync as readFileSync17 } from "fs";
+import { existsSync as existsSync9, readFileSync as readFileSync17 } from "fs";
 import { isAbsolute as isAbsolute4, join as join20, relative as relative4 } from "path";
 
 // src/stats/log.ts
@@ -5286,7 +5279,7 @@ function decide(p, env = process.env) {
   if (!file2 || p.tool_name !== "Write" && p.tool_name !== "Read")
     return ALLOW;
   const abs = isAbsolute4(file2) ? file2 : join20(p.cwd ?? process.cwd(), file2);
-  if (!existsSync10(abs))
+  if (!existsSync9(abs))
     return ALLOW;
   let tokens;
   try {
@@ -5303,7 +5296,7 @@ function decide(p, env = process.env) {
   return ALLOW;
 }
 // src/hooks/install.ts
-import { existsSync as existsSync11, readFileSync as readFileSync18 } from "fs";
+import { existsSync as existsSync10, readFileSync as readFileSync18 } from "fs";
 import { dirname as dirname2, join as join21, resolve as resolve3 } from "path";
 import { fileURLToPath } from "url";
 var EVENTS = [
@@ -5314,10 +5307,10 @@ var EVENTS = [
 ];
 var SELF = fileURLToPath(import.meta.url);
 var HERE = dirname2(SELF);
-var MAIN = /\.ts$/.test(SELF) ? resolve3(HERE, "../cli/main.ts") : existsSync11(join21(HERE, "cli.js")) ? join21(HERE, "cli.js") : SELF;
+var MAIN = /\.ts$/.test(SELF) ? resolve3(HERE, "../cli/main.ts") : existsSync10(join21(HERE, "cli.js")) ? join21(HERE, "cli.js") : SELF;
 var hookCommand = (sub = "pretool") => `${process.execPath} ${JSON.stringify(MAIN)} hook ${sub}`;
 function readSettings(file2) {
-  if (!existsSync11(file2))
+  if (!existsSync10(file2))
     return {};
   const j = JSON.parse(readFileSync18(file2, "utf8"));
   if (!j || typeof j !== "object" || Array.isArray(j))

@@ -6,6 +6,7 @@ import { fileURLToPath } from "url";
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const full = process.argv.includes("--full");
 const quick = process.env.TOME_STRESS_QUICK === "1";
+const tiny = process.env.TOME_STRESS_TINY === "1";
 const jobs = Math.max(1, Number(process.env.TOME_STRESS_JOBS ?? 2));
 
 const ROUNDS = [
@@ -28,6 +29,14 @@ const QUICK_ARGS = {
   "round10-python.mjs": ["100"],
   "round11-diff.mjs": ["10"],
 };
+const TINY_ARGS = {
+  "round3-scale.mjs": ["100"],
+  "round8-realworld.mjs": ["50"],
+  "round9-consistency.mjs": ["5"],
+  "round10-python.mjs": ["25"],
+  "round11-diff.mjs": ["5"],
+};
+const TINY_SKIP = new Set(["round1-budget.mjs", "round2-hostile-source.mjs", "round4-concurrency.mjs", "round7-properties.mjs", "round8-realworld.mjs", "round11-diff.mjs"]);
 
 const results = new Array(ROUNDS.length);
 let next = 0;
@@ -36,7 +45,8 @@ async function worker() {
     const i = next++;
     if (i >= ROUNDS.length) return;
     const [name, file, base] = ROUNDS[i];
-    const args = quick ? (QUICK_ARGS[file] ?? base) : base;
+    if (tiny && TINY_SKIP.has(file)) { results[i] = { name, ok: true, secs: "0", summary: "skipped (tiny mode)" }; continue; }
+    const args = tiny ? (TINY_ARGS[file] ?? base) : quick ? (QUICK_ARGS[file] ?? base) : base;
     const t = Date.now();
     const p = await new Promise((resolve) => {
       const c = spawn(process.execPath, [path.join(dir, file), ...args], { env: { ...process.env, TOME_STRESS_JOBS: String(jobs) } });
@@ -49,7 +59,8 @@ async function worker() {
     const lines = p.out.split("\n");
     const summary = lines.find((l) => /checks?, \d+ violation/.test(l)) ?? "(no summary: crashed?)";
     const details = lines.filter((l) => /^\s+✗/.test(l)).slice(0, 2).join(" | ");
-    results[i] = { name, ok: p.status === 0, secs: ((Date.now() - t) / 1000).toFixed(0), summary: (summary + (details ? "  " + details : "")).replace(/^\[.*?\]\s*/, "") };
+    const crash = p.status === 0 ? "" : lines.filter((l) => /error|Error|not found|No such/.test(l)).slice(0, 3).join(" | ");
+    results[i] = { name, ok: p.status === 0, secs: ((Date.now() - t) / 1000).toFixed(0), summary: (summary + (details ? "  " + details : "") + (crash ? "  " + crash : "")).replace(/^\[.*?\]\s*/, "") };
   }
 }
 await Promise.all(Array.from({ length: Math.min(jobs, ROUNDS.length) }, worker));

@@ -5,7 +5,7 @@
  * Treat returned snapshots as read-only.
  */
 
-import { readFileSync, existsSync, statSync, openSync, readSync, closeSync } from "fs";
+import { readFileSync, statSync, openSync, readSync, closeSync } from "fs";
 import { getSnapshotPath, getTomeDir } from "./paths.ts";
 import { writeAtomic, sweepStaleTmp } from "./fsutil.ts";
 import type { Snapshot } from "../core/types.ts";
@@ -41,7 +41,6 @@ function remember(file: string, snap: Snapshot): void {
 
 export function loadSnapshot(root: string = process.cwd()): Snapshot | null {
   const p = getSnapshotPath(root);
-  if (!existsSync(p)) { cache.delete(p); return null; }
   try {
     const hit = cache.get(p);
     if (hit && hit.sig === signature(p)) {
