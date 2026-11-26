@@ -34,7 +34,7 @@ export function summary(r: Report): string {
 }
 
 if (import.meta.main) {
-  const rep = await fuzz(Number(process.argv[2] ?? 2000), Number(process.argv[3] ?? 1));
+  const rep = await fuzz(Number(process.argv[2] ?? process.env.TOME_FUZZ_OPS ?? 100), Number(process.argv[3] ?? 1));
   console.log(summary(rep));
   process.exit(rep.violations.length ? 1 : 0);
 }

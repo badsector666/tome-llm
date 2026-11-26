@@ -6,7 +6,7 @@
 - **Kotlin extraction**: multi-line expression bodies (`fun f() = try { … } catch { … }`) now end on their last line; end-exact improved from 98.2% to 98.7% on the local Kotlin corpus.
 - **Grading**: tree-sitter oracles now grade intact declarations in files with localized errors instead of dropping the whole file.
 - **Project-file imports**: C# `using` and Swift `import` now resolve through `.csproj` `RootNamespace`/`AssemblyName` and `Package.swift` target paths, cached in the snapshot (schema 11) with path-convention fallback.
-- **Faster checks**: `test:fast`, `check:fast`, `stress:quick` and `fuzz:quick`; stress rounds run two at a time against a cached source template, and timing limits scale with concurrency.
+- **Faster checks**: `test:fast`, `check:fast`, `stress:quick` and `fuzz:quick`; stress rounds run two at a time against a cached source template, and timing limits scale with concurrency. Test scripts now run files with 4 parallel workers (full suite ~56s, fast ~40s), the CLI lazy-loads command modules, and the fuzz bench honors `TOME_FUZZ_OPS` (default 100; `fuzz:quick` 20) instead of always running 2000.
 - **Build**: `bun run build` no longer fails when an editor holds a lock on `dist/` on Windows; it overwrites the known outputs instead.
 
 ## 1.7.0

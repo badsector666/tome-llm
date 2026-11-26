@@ -15,6 +15,9 @@ var __export = (target, all) => {
 };
 var __esm = (fn, res) => () => (fn && (res = fn(fn = 0)), res);
 
+// src/version.ts
+var VERSION = "1.7.0";
+
 // src/snapshot/paths.ts
 import { join } from "path";
 function getTomeDir(root = process.cwd()) {
@@ -2687,6 +2690,83 @@ var init_update = __esm(() => {
   init_git();
 });
 
+// src/snapshot/watch.ts
+import { watch as fsWatch } from "fs";
+function watch(opts = {}) {
+  const root = opts.root ?? process.cwd();
+  const debounceMs = opts.debounceMs ?? 400;
+  let timer = null;
+  let closed = false;
+  let running = false;
+  let again = false;
+  const run2 = async () => {
+    if (closed)
+      return;
+    if (running) {
+      again = true;
+      return;
+    }
+    running = true;
+    try {
+      const { snap, changed } = await update({ root, human: opts.human });
+      opts.onUpdate?.({ changed, hash: snap.hash });
+      if (changed.length) {
+        console.error(`[tome watch] ${changed.length} change(s) \u2192 ${snap.hash.slice(0, 8)}`);
+      }
+    } catch (e) {
+      console.error("[tome watch] update failed:", e?.message || e);
+    } finally {
+      running = false;
+      if (again) {
+        again = false;
+        trigger();
+      }
+    }
+  };
+  const trigger = () => {
+    if (closed)
+      return;
+    if (timer)
+      clearTimeout(timer);
+    timer = setTimeout(run2, debounceMs);
+  };
+  const watchers = [];
+  try {
+    watchers.push(fsWatch(root, { recursive: true }, (_ev, filename) => {
+      if (!filename)
+        return;
+      const f = filename.replace(/\\/g, "/");
+      if (IGNORED_PREFIXES.some((p) => f.startsWith(p)))
+        return;
+      trigger();
+    }));
+  } catch {
+    try {
+      watchers.push(fsWatch(root, () => trigger()));
+    } catch (e) {
+      console.error("[tome watch] cannot watch:", e);
+    }
+  }
+  console.error(`[tome watch] watching ${root} (debounce ${debounceMs}ms)`);
+  return {
+    close: () => {
+      closed = true;
+      if (timer)
+        clearTimeout(timer);
+      for (const w of watchers) {
+        try {
+          w.close();
+        } catch {}
+      }
+    }
+  };
+}
+var IGNORED_PREFIXES;
+var init_watch = __esm(() => {
+  init_update();
+  IGNORED_PREFIXES = [".tome", "node_modules", ".git"];
+});
+
 // src/core/position.ts
 function createPosition(snap, focus = [], budget = DEFAULT_BUDGET) {
   return {
@@ -3366,6 +3446,74 @@ var init_focus = __esm(() => {
   init_delta();
 });
 
+// src/agents/merge.ts
+function findBlocks(t) {
+  const spans = [];
+  let dangling = false;
+  let from = 0;
+  for (;; ) {
+    const b = t.indexOf(BEGIN, from);
+    if (b < 0)
+      break;
+    const e = t.indexOf(END, b + BEGIN.length);
+    const nextBegin = t.indexOf(BEGIN, b + BEGIN.length);
+    if (e < 0 || nextBegin >= 0 && nextBegin < e) {
+      dangling = true;
+      from = b + BEGIN.length;
+      continue;
+    }
+    spans.push([b, e + END.length]);
+    from = e + END.length;
+  }
+  return { spans, dangling };
+}
+function mergeBlock(existing, body2, header2 = "") {
+  const lines2 = body2.replace(/\r\n/g, `
+`).trimEnd().split(`
+`);
+  const block = (eol2) => [BEGIN, ...lines2, END].join(eol2);
+  if (existing === null || existing === "") {
+    return { text: `${header2 ? header2 + `
+
+` : ""}${block(`
+`)}
+`, action: "created" };
+  }
+  const bom = existing.startsWith("\uFEFF") ? "\uFEFF" : "";
+  const text = bom ? existing.slice(1) : existing;
+  const eol = text.includes(`\r
+`) ? `\r
+` : `
+`;
+  const { spans, dangling } = findBlocks(text);
+  const warning = dangling ? "an unterminated tome block was left untouched" : undefined;
+  let out;
+  let action;
+  if (!spans.length) {
+    out = text.endsWith(`
+`) ? text : text + eol;
+    if (!out.endsWith(eol + eol) && !out.endsWith(`
+
+`))
+      out += eol;
+    out += block(eol) + eol;
+    action = "appended";
+  } else {
+    out = "";
+    let pos = 0;
+    spans.forEach(([s, e], i) => {
+      out += text.slice(pos, s) + (i === 0 ? block(eol) : "");
+      pos = e;
+      if (i > 0 && text.startsWith(eol, pos))
+        pos += eol.length;
+    });
+    out += text.slice(pos);
+    action = bom + out === existing ? "unchanged" : "updated";
+  }
+  return { text: bom + out, action, warning };
+}
+var BEGIN = "<!-- tome:begin -->", END = "<!-- tome:end -->";
+
 // src/adapters/mcp/definitions-lane.ts
 var str, LANE_TOOLS;
 var init_definitions_lane = __esm(() => {
@@ -3585,6 +3733,60 @@ var init_render = __esm(() => {
   };
   SCRIPTS = ["test", "build", "lint", "typecheck", "check", "dev", "start"];
   RUNNERS = [["bun.lockb", "bun"], ["bun.lock", "bun"], ["pnpm-lock.yaml", "pnpm"], ["yarn.lock", "yarn"]];
+});
+
+// src/agents/write.ts
+import { lstatSync as lstatSync2, readFileSync as readFileSync6, realpathSync, statSync as statSync3, chmodSync } from "fs";
+import { join as join10, relative, isAbsolute } from "path";
+function writeGuides(root, opts = {}) {
+  const info = projectInfo(root);
+  const targets = [
+    ...opts.agents === false ? [] : [["AGENTS.md", renderAgents(info), agentsHeader(info)]],
+    ...opts.llms === false ? [] : [["llms.txt", renderLlms(info), llmsHeader(info)]]
+  ];
+  const results = [];
+  for (const [file, body2, header2] of targets) {
+    const path2 = join10(root, file);
+    let target = path2;
+    let existing = null;
+    let mode = null;
+    try {
+      const st = lstatSync2(path2);
+      if (st.isSymbolicLink()) {
+        target = realpathSync(path2);
+        const rel = relative(realpathSync(root), target);
+        if (rel.startsWith("..") || isAbsolute(rel)) {
+          results.push({ file, action: "skipped", warning: "symlink points outside the project; not touched" });
+          continue;
+        }
+      }
+      const real = statSync3(target);
+      if (!real.isFile()) {
+        results.push({ file, action: "skipped", warning: "not a regular file; not touched" });
+        continue;
+      }
+      mode = real.mode;
+      existing = readFileSync6(target, "utf8");
+    } catch (e) {
+      if (e?.code !== "ENOENT") {
+        results.push({ file, action: "skipped", warning: `cannot read (${e?.code ?? "error"}); not touched` });
+        continue;
+      }
+      target = path2;
+    }
+    const merged = mergeBlock(existing, body2, header2);
+    if (!opts.check && !opts.print && merged.action !== "unchanged") {
+      writeAtomic(target, merged.text);
+      if (mode !== null)
+        chmodSync(target, mode & 511);
+    }
+    results.push({ file, action: merged.action, warning: merged.warning, text: opts.print ? merged.text : undefined });
+  }
+  return results;
+}
+var init_write = __esm(() => {
+  init_render();
+  init_fsutil();
 });
 
 // src/stats/log.ts
@@ -5496,9 +5698,6 @@ var init_handlers = __esm(() => {
   init_handlers_ops();
 });
 
-// src/version.ts
-var VERSION = "1.7.0";
-
 // src/adapters/mcp/server.ts
 var exports_server = {};
 __export(exports_server, {
@@ -5595,249 +5794,17 @@ var init_server = __esm(() => {
   init_handlers();
 });
 
-// src/cli/args.ts
-var VALUE_FLAGS = ["--budget", "--only", "--expect", "--old", "--new", "--write-to", "--min", "--catalog", "--plan"];
-function parseArgs(argv, valueFlags = VALUE_FLAGS) {
-  const [cmd = "status", ...rest] = argv;
-  const positional = [];
-  const flags = new Set;
-  const values = new Map;
-  for (let i = 0;i < rest.length; i++) {
-    const a = rest[i];
-    if (!a.startsWith("-")) {
-      positional.push(a);
-      continue;
-    }
-    const eq = a.indexOf("=");
-    const name = eq < 0 ? a : a.slice(0, eq);
-    if (!valueFlags.includes(name)) {
-      flags.add(name);
-      continue;
-    }
-    if (eq >= 0)
-      values.set(name, a.slice(eq + 1));
-    else if (i + 1 < rest.length)
-      values.set(name, rest[++i]);
-  }
-  return {
-    cmd,
-    positional,
-    has: (f) => flags.has(f) || values.has(f),
-    value: (f) => values.get(f),
-    num: (f, fallback) => {
-      const n = parseInt(values.get(f) ?? "", 10);
-      return Number.isFinite(n) && n > 0 ? n : fallback;
-    }
-  };
-}
-
 // src/cli/commands.ts
-init_detect();
-init_init();
-init_update();
-
-// src/snapshot/watch.ts
-init_update();
-import { watch as fsWatch } from "fs";
-var IGNORED_PREFIXES = [".tome", "node_modules", ".git"];
-function watch(opts = {}) {
-  const root = opts.root ?? process.cwd();
-  const debounceMs = opts.debounceMs ?? 400;
-  let timer = null;
-  let closed = false;
-  let running = false;
-  let again = false;
-  const run2 = async () => {
-    if (closed)
-      return;
-    if (running) {
-      again = true;
-      return;
-    }
-    running = true;
-    try {
-      const { snap, changed } = await update({ root, human: opts.human });
-      opts.onUpdate?.({ changed, hash: snap.hash });
-      if (changed.length) {
-        console.error(`[tome watch] ${changed.length} change(s) \u2192 ${snap.hash.slice(0, 8)}`);
-      }
-    } catch (e) {
-      console.error("[tome watch] update failed:", e?.message || e);
-    } finally {
-      running = false;
-      if (again) {
-        again = false;
-        trigger();
-      }
-    }
-  };
-  const trigger = () => {
-    if (closed)
-      return;
-    if (timer)
-      clearTimeout(timer);
-    timer = setTimeout(run2, debounceMs);
-  };
-  const watchers = [];
-  try {
-    watchers.push(fsWatch(root, { recursive: true }, (_ev, filename) => {
-      if (!filename)
-        return;
-      const f = filename.replace(/\\/g, "/");
-      if (IGNORED_PREFIXES.some((p) => f.startsWith(p)))
-        return;
-      trigger();
-    }));
-  } catch {
-    try {
-      watchers.push(fsWatch(root, () => trigger()));
-    } catch (e) {
-      console.error("[tome watch] cannot watch:", e);
-    }
-  }
-  console.error(`[tome watch] watching ${root} (debounce ${debounceMs}ms)`);
-  return {
-    close: () => {
-      closed = true;
-      if (timer)
-        clearTimeout(timer);
-      for (const w of watchers) {
-        try {
-          w.close();
-        } catch {}
-      }
-    }
-  };
-}
-
-// src/cli/commands.ts
-init_focus();
-init_git();
-
-// src/agents/write.ts
-import { lstatSync as lstatSync2, readFileSync as readFileSync6, realpathSync, statSync as statSync3, chmodSync } from "fs";
-import { join as join10, relative, isAbsolute } from "path";
-
-// src/agents/merge.ts
-var BEGIN = "<!-- tome:begin -->";
-var END = "<!-- tome:end -->";
-function findBlocks(t) {
-  const spans = [];
-  let dangling = false;
-  let from = 0;
-  for (;; ) {
-    const b = t.indexOf(BEGIN, from);
-    if (b < 0)
-      break;
-    const e = t.indexOf(END, b + BEGIN.length);
-    const nextBegin = t.indexOf(BEGIN, b + BEGIN.length);
-    if (e < 0 || nextBegin >= 0 && nextBegin < e) {
-      dangling = true;
-      from = b + BEGIN.length;
-      continue;
-    }
-    spans.push([b, e + END.length]);
-    from = e + END.length;
-  }
-  return { spans, dangling };
-}
-function mergeBlock(existing, body2, header2 = "") {
-  const lines2 = body2.replace(/\r\n/g, `
-`).trimEnd().split(`
-`);
-  const block = (eol2) => [BEGIN, ...lines2, END].join(eol2);
-  if (existing === null || existing === "") {
-    return { text: `${header2 ? header2 + `
-
-` : ""}${block(`
-`)}
-`, action: "created" };
-  }
-  const bom = existing.startsWith("\uFEFF") ? "\uFEFF" : "";
-  const text = bom ? existing.slice(1) : existing;
-  const eol = text.includes(`\r
-`) ? `\r
-` : `
-`;
-  const { spans, dangling } = findBlocks(text);
-  const warning = dangling ? "an unterminated tome block was left untouched" : undefined;
-  let out;
-  let action;
-  if (!spans.length) {
-    out = text.endsWith(`
-`) ? text : text + eol;
-    if (!out.endsWith(eol + eol) && !out.endsWith(`
-
-`))
-      out += eol;
-    out += block(eol) + eol;
-    action = "appended";
-  } else {
-    out = "";
-    let pos = 0;
-    spans.forEach(([s, e], i) => {
-      out += text.slice(pos, s) + (i === 0 ? block(eol) : "");
-      pos = e;
-      if (i > 0 && text.startsWith(eol, pos))
-        pos += eol.length;
-    });
-    out += text.slice(pos);
-    action = bom + out === existing ? "unchanged" : "updated";
-  }
-  return { text: bom + out, action, warning };
-}
-
-// src/agents/write.ts
-init_render();
-init_fsutil();
-function writeGuides(root, opts = {}) {
-  const info = projectInfo(root);
-  const targets = [
-    ...opts.agents === false ? [] : [["AGENTS.md", renderAgents(info), agentsHeader(info)]],
-    ...opts.llms === false ? [] : [["llms.txt", renderLlms(info), llmsHeader(info)]]
-  ];
-  const results = [];
-  for (const [file, body2, header2] of targets) {
-    const path2 = join10(root, file);
-    let target = path2;
-    let existing = null;
-    let mode = null;
-    try {
-      const st = lstatSync2(path2);
-      if (st.isSymbolicLink()) {
-        target = realpathSync(path2);
-        const rel = relative(realpathSync(root), target);
-        if (rel.startsWith("..") || isAbsolute(rel)) {
-          results.push({ file, action: "skipped", warning: "symlink points outside the project; not touched" });
-          continue;
-        }
-      }
-      const real = statSync3(target);
-      if (!real.isFile()) {
-        results.push({ file, action: "skipped", warning: "not a regular file; not touched" });
-        continue;
-      }
-      mode = real.mode;
-      existing = readFileSync6(target, "utf8");
-    } catch (e) {
-      if (e?.code !== "ENOENT") {
-        results.push({ file, action: "skipped", warning: `cannot read (${e?.code ?? "error"}); not touched` });
-        continue;
-      }
-      target = path2;
-    }
-    const merged = mergeBlock(existing, body2, header2);
-    if (!opts.check && !opts.print && merged.action !== "unchanged") {
-      writeAtomic(target, merged.text);
-      if (mode !== null)
-        chmodSync(target, mode & 511);
-    }
-    results.push({ file, action: merged.action, warning: merged.warning, text: opts.print ? merged.text : undefined });
-  }
-  return results;
-}
-
-// src/cli/commands.ts
+var exports_commands = {};
+__export(exports_commands, {
+  requireReady: () => requireReady,
+  cmdWatch: () => cmdWatch,
+  cmdUpdate: () => cmdUpdate,
+  cmdStatus: () => cmdStatus,
+  cmdPosition: () => cmdPosition,
+  cmdMcp: () => cmdMcp,
+  cmdInit: () => cmdInit
+});
 function requireReady(root) {
   if (!detect(root).ready) {
     console.error("Run `tome init`");
@@ -5893,13 +5860,15 @@ async function cmdMcp(root) {
   const { runMcp: runMcp2 } = await Promise.resolve().then(() => (init_server(), exports_server));
   await runMcp2(root);
 }
-
-// src/cli/context-commands.ts
-init_focus();
-init_slice();
-init_plan();
-init_def();
-init_run();
+var init_commands = __esm(() => {
+  init_detect();
+  init_init();
+  init_update();
+  init_watch();
+  init_focus();
+  init_git();
+  init_write();
+});
 
 // src/campaign/report.ts
 function formatCampaignReceipt(r) {
@@ -5915,7 +5884,13 @@ function formatCampaignReceipt(r) {
 }
 
 // src/cli/context-commands.ts
-init_diff();
+var exports_context_commands = {};
+__export(exports_context_commands, {
+  cmdSlice: () => cmdSlice,
+  cmdFocus: () => cmdFocus,
+  cmdDiff: () => cmdDiff,
+  cmdCascade: () => cmdCascade
+});
 async function cmdFocus(root, a) {
   requireReady(root);
   const query = a.positional.join(" ") || undefined;
@@ -6001,16 +5976,54 @@ async function cmdDiff(root, a) {
   console.error(`
 # used ${r.usedTokens} tokens | ${r.files.length} changed file(s)`);
 }
+var init_context_commands = __esm(() => {
+  init_focus();
+  init_slice();
+  init_plan();
+  init_def();
+  init_run();
+  init_diff();
+  init_commands();
+});
+
+// src/cli/agents-command.ts
+var exports_agents_command = {};
+__export(exports_agents_command, {
+  cmdAgents: () => cmdAgents
+});
+function cmdAgents(root, a) {
+  const only = a.value("--only");
+  const results = writeGuides(root, {
+    agents: only !== "llms",
+    llms: only !== "agents",
+    check: a.has("--check"),
+    print: a.has("--print")
+  });
+  for (const r of results) {
+    if (r.text !== undefined)
+      console.log(`--- ${r.file} (${r.action}) ---
+${r.text}`);
+    else
+      console.log(`${r.file}: ${a.has("--check") && r.action !== "unchanged" ? "out of date (" + r.action + ")" : r.action}`);
+    if (r.warning)
+      console.error(`warning: ${r.file}: ${r.warning}`);
+  }
+  if (a.has("--check") && results.some((r) => r.action !== "unchanged" && r.action !== "skipped"))
+    process.exit(1);
+}
+var init_agents_command = __esm(() => {
+  init_write();
+});
 
 // src/cli/lane-commands.ts
-init_task();
-init_choices();
-init_edit();
-init_insert();
-init_verify();
-init_log();
-init_detect();
-init_update();
+var exports_lane_commands = {};
+__export(exports_lane_commands, {
+  cmdTask: () => cmdTask,
+  cmdReplace: () => cmdReplace,
+  cmdInsert: () => cmdInsert,
+  cmdEdit: () => cmdEdit,
+  cmdDelete: () => cmdDelete
+});
 import { readFileSync as readFileSync18 } from "fs";
 async function cmdTask(root, a) {
   requireReady(root);
@@ -6068,15 +6081,26 @@ async function cmdDelete(root, a) {
   }
   await finish(root, deleteSymbol(root, resolveRef(root, a.positional[0]), a.has("--force")), "tome_delete");
 }
+var init_lane_commands = __esm(() => {
+  init_task();
+  init_choices();
+  init_edit();
+  init_insert();
+  init_verify();
+  init_log();
+  init_detect();
+  init_update();
+  init_commands();
+});
 
 // src/cli/ops-commands.ts
-init_refs();
-init_rename();
-init_check();
-init_batch();
-init_log();
-init_detect();
-init_update();
+var exports_ops_commands = {};
+__export(exports_ops_commands, {
+  cmdRename: () => cmdRename,
+  cmdRefs: () => cmdRefs,
+  cmdCheck: () => cmdCheck,
+  cmdBatch: () => cmdBatch
+});
 import { readFileSync as readFileSync19 } from "fs";
 function cmdRefs(root, a) {
   requireReady(root);
@@ -6123,16 +6147,20 @@ async function cmdBatch(root) {
   }
   await done(root, runBatch(root, ops), true, "tome_batch");
 }
-
-// src/cli/guard-commands.ts
-import { readFileSync as readFileSync23, rmSync as rmSync3 } from "fs";
+var init_ops_commands = __esm(() => {
+  init_refs();
+  init_rename();
+  init_check();
+  init_batch();
+  init_log();
+  init_detect();
+  init_update();
+  init_commands();
+});
 
 // src/hooks/pretool.ts
-init_log();
 import { existsSync as existsSync10, readFileSync as readFileSync20 } from "fs";
 import { isAbsolute as isAbsolute5, join as join20, relative as relative5 } from "path";
-var ALLOW = { block: false, message: "" };
-var num = (v, d) => Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : d;
 function decide(p, env = process.env) {
   if (env.TOME_HOOKS === "off")
     return ALLOW;
@@ -6168,30 +6196,19 @@ function runPretool(stdin) {
   } catch {}
   return 0;
 }
-
-// src/guard/hook.ts
-init_paths();
-init_fsutil();
-init_log();
-import { existsSync as existsSync11, mkdirSync as mkdirSync2, readFileSync as readFileSync21, readdirSync as readdirSync4, statSync as statSync8, unlinkSync as unlinkSync2 } from "fs";
-import { join as join21 } from "path";
+var ALLOW, num = (v, d) => Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : d;
+var init_pretool = __esm(() => {
+  init_log();
+  ALLOW = { block: false, message: "" };
+});
 
 // src/guard/calls.ts
-var hash = (s4) => {
-  let h = 5381;
-  for (let i = 0;i < s4.length; i++)
-    h = (h << 5) + h + s4.charCodeAt(i) | 0;
-  return (h >>> 0).toString(36);
-};
-var text = (v) => typeof v === "string" ? v : v == null ? "" : typeof v === "object" ? Object.values(v).map(text).join(`
-`) : String(v);
 function errSignature(out) {
   const lines2 = out.split(`
 `).map((l) => l.trim()).filter(Boolean);
   const line = [...lines2].reverse().find((l) => /error|exception|not found|no such|failed|denied|cannot|unable|traceback/i.test(l)) ?? lines2.at(-1) ?? "";
   return line.replace(/(\/[\w.@+-]+)+/g, "<p>").replace(/0x[0-9a-f]+|\b\d+\b/gi, "#").replace(/\s+/g, " ").slice(0, 120);
 }
-var FAIL_OUT = /(^|\n)\s*(exit code:?\s*[1-9]\d*|command not found|traceback \(most recent)/i;
 function toCall(p) {
   const tool = String(p?.tool_name ?? "");
   if (!tool)
@@ -6205,12 +6222,18 @@ function toCall(p) {
   const body2 = cmd ?? (file2 ? `${file2}#${hash(text(inp.new_string ?? inp.content ?? inp.offset ?? ""))}` : hash(text(inp)));
   return { tool, sig: `${tool}:${body2}`, ok, err: ok ? "" : errSignature(out), file: file2, cmd };
 }
+var hash = (s4) => {
+  let h = 5381;
+  for (let i = 0;i < s4.length; i++)
+    h = (h << 5) + h + s4.charCodeAt(i) | 0;
+  return (h >>> 0).toString(36);
+}, text = (v) => typeof v === "string" ? v : v == null ? "" : typeof v === "object" ? Object.values(v).map(text).join(`
+`) : String(v), FAIL_OUT;
+var init_calls = __esm(() => {
+  FAIL_OUT = /(^|\n)\s*(exit code:?\s*[1-9]\d*|command not found|traceback \(most recent)/i;
+});
 
 // src/guard/loop.ts
-var WINDOW = 30;
-var COOLDOWN = 4;
-var REPEAT_AFTER = 4;
-var count = (xs, f) => xs.filter(f).length;
 function detect2(calls, fired) {
   const w2 = calls.slice(-WINDOW), last = w2.at(-1);
   if (!last || (fired._since ?? Infinity) < COOLDOWN)
@@ -6252,12 +6275,9 @@ function detect2(calls, fired) {
   }
   return null;
 }
+var WINDOW = 30, COOLDOWN = 4, REPEAT_AFTER = 4, count = (xs, f) => xs.filter(f).length;
 
 // src/guard/facts.ts
-var WRAP = new Set(["python", "python3", "py", "npx", "bunx", "bun", "node", "uv", "poetry", "run", "exec", "-m", "sh", "bash", "pipx", "pnpm", "yarn", "npm", "x", "dlx", "env"]);
-var MAX_FACTS = 12;
-var NEED_SESSIONS = 2;
-var LOOKAHEAD = 8;
 function invocation(cmd) {
   const seg = cmd.split(/&&|\|\||;|\|/).map((s4) => s4.trim()).filter((s4) => s4 && !/^(cd|export|source|set)\b/.test(s4))[0];
   if (!seg)
@@ -6295,13 +6315,12 @@ function render2(facts) {
   return Object.values(facts).filter((f) => f.sessions.length >= NEED_SESSIONS).map((f) => `use \`${f.good}\`, not \`${f.bad}\` (failed here, worked in ${f.sessions.length} sessions)`).join(`
 `);
 }
+var WRAP, MAX_FACTS = 12, NEED_SESSIONS = 2, LOOKAHEAD = 8;
+var init_facts = __esm(() => {
+  WRAP = new Set(["python", "python3", "py", "npx", "bunx", "bun", "node", "uv", "poetry", "run", "exec", "-m", "sh", "bash", "pipx", "pnpm", "yarn", "npm", "x", "dlx", "env"]);
+});
 
 // src/guard/usage.ts
-var KEEP = 60;
-var MIN_SESSIONS = 6;
-var NEVER_PRUNE = new Set(["Bash", "BashOutput", "KillShell", "Read", "Edit", "Write", "MultiEdit", "Grep", "Glob", "LS", "TodoWrite", "Task", "ExitPlanMode", "SlashCommand"]);
-var OPTIONAL = ["NotebookEdit", "NotebookRead", "WebFetch", "WebSearch"];
-var emptyUsage = () => ({ sessions: [], tools: {} });
 function sanitize2(v) {
   if (!v || !Array.isArray(v.sessions) || typeof v.tools !== "object" || !v.tools)
     return emptyUsage();
@@ -6341,21 +6360,15 @@ function proposals(u, extra = [], min = MIN_SESSIONS) {
   }
   return out;
 }
+var KEEP = 60, MIN_SESSIONS = 6, NEVER_PRUNE, OPTIONAL, emptyUsage = () => ({ sessions: [], tools: {} });
+var init_usage = __esm(() => {
+  NEVER_PRUNE = new Set(["Bash", "BashOutput", "KillShell", "Read", "Edit", "Write", "MultiEdit", "Grep", "Glob", "LS", "TodoWrite", "Task", "ExitPlanMode", "SlashCommand"]);
+  OPTIONAL = ["NotebookEdit", "NotebookRead", "WebFetch", "WebSearch"];
+});
 
 // src/guard/hook.ts
-var KEEP2 = 40;
-var STALE_MS = 3 * 86400000;
-var dir = (root) => join21(getTomeDir(root), "guard");
-var readJson = (f, d) => {
-  try {
-    return JSON.parse(readFileSync21(f, "utf8"));
-  } catch {
-    return d;
-  }
-};
-var safeId = (s4) => String(s4 ?? "anon").replace(/[^\w-]/g, "_").slice(0, 64);
-var loadUsage = (root) => sanitize2(readJson(join21(dir(root), "usage.json"), null));
-var loadFacts = (root) => readJson(join21(dir(root), "facts.json"), {});
+import { existsSync as existsSync11, mkdirSync as mkdirSync2, readFileSync as readFileSync21, readdirSync as readdirSync4, statSync as statSync8, unlinkSync as unlinkSync2 } from "fs";
+import { join as join21 } from "path";
 function sweep(d) {
   try {
     for (const n of readdirSync4(d))
@@ -6418,23 +6431,27 @@ ${facts}`);
   } catch {}
   return 0;
 }
+var KEEP2 = 40, STALE_MS, dir = (root) => join21(getTomeDir(root), "guard"), readJson = (f, d) => {
+  try {
+    return JSON.parse(readFileSync21(f, "utf8"));
+  } catch {
+    return d;
+  }
+}, safeId = (s4) => String(s4 ?? "anon").replace(/[^\w-]/g, "_").slice(0, 64), loadUsage = (root) => sanitize2(readJson(join21(dir(root), "usage.json"), null)), loadFacts = (root) => readJson(join21(dir(root), "facts.json"), {});
+var init_hook = __esm(() => {
+  init_paths();
+  init_fsutil();
+  init_log();
+  init_calls();
+  init_facts();
+  init_usage();
+  STALE_MS = 3 * 86400000;
+});
 
 // src/hooks/install.ts
-init_fsutil();
 import { existsSync as existsSync12, readFileSync as readFileSync22 } from "fs";
 import { dirname as dirname2, join as join22, resolve as resolve4 } from "path";
 import { fileURLToPath } from "url";
-var EVENTS = [
-  ["PreToolUse", "Write|Read", "pretool"],
-  ["PostToolUse", "*", "posttool"],
-  ["PostToolUseFailure", "*", "posttool"],
-  ["SessionStart", undefined, "session"]
-];
-var SELF = fileURLToPath(import.meta.url);
-var HERE = dirname2(SELF);
-var MAIN = /\.ts$/.test(SELF) ? resolve4(HERE, "../cli/main.ts") : existsSync12(join22(HERE, "cli.js")) ? join22(HERE, "cli.js") : SELF;
-var hookCommand = (sub = "pretool") => `${process.execPath} ${JSON.stringify(MAIN)} hook ${sub}`;
-var settingsPath = (root, scope = "local") => scope === "user" ? join22(process.env.HOME ?? root, ".claude", "settings.json") : join22(root, ".claude", scope === "shared" ? "settings.json" : "settings.local.json");
 function readSettings(file2) {
   if (!existsSync12(file2))
     return {};
@@ -6443,7 +6460,6 @@ function readSettings(file2) {
     throw new Error("settings file is not a JSON object; not touched");
   return j;
 }
-var ours = (e) => Array.isArray(e?.hooks) && e.hooks.some((h) => /\bhook (pretool|posttool|session)\b/.test(String(h?.command)));
 function mergeHooks(settings, add) {
   const hooks = { ...settings.hooks ?? {} };
   for (const ev of new Set(EVENTS.map((e) => e[0]))) {
@@ -6466,22 +6482,35 @@ function installHooks(file2, add) {
 `);
   return `${add ? "installed" : "removed"} tome hooks in ${file2}`;
 }
+var EVENTS, SELF, HERE, MAIN, hookCommand = (sub = "pretool") => `${process.execPath} ${JSON.stringify(MAIN)} hook ${sub}`, settingsPath = (root, scope = "local") => scope === "user" ? join22(process.env.HOME ?? root, ".claude", "settings.json") : join22(root, ".claude", scope === "shared" ? "settings.json" : "settings.local.json"), ours = (e) => Array.isArray(e?.hooks) && e.hooks.some((h) => /\bhook (pretool|posttool|session)\b/.test(String(h?.command)));
+var init_install = __esm(() => {
+  init_fsutil();
+  EVENTS = [
+    ["PreToolUse", "Write|Read", "pretool"],
+    ["PostToolUse", "*", "posttool"],
+    ["PostToolUseFailure", "*", "posttool"],
+    ["SessionStart", undefined, "session"]
+  ];
+  SELF = fileURLToPath(import.meta.url);
+  HERE = dirname2(SELF);
+  MAIN = /\.ts$/.test(SELF) ? resolve4(HERE, "../cli/main.ts") : existsSync12(join22(HERE, "cli.js")) ? join22(HERE, "cli.js") : SELF;
+});
 
 // src/profile/table.ts
-var PROFILES = {
-  low: { effort: "low", thinkingTokens: 0, maxOutputTokens: 4000, tiers: { lookup: "small", edit: "small", rename: "small", test: "small", debug: "small", review: "small" } },
-  mid: { effort: "medium", thinkingTokens: 4000, maxOutputTokens: 8000, tiers: { lookup: "small", edit: "small", rename: "small", test: "small", debug: "mid", review: "mid" } },
-  high: { effort: "high", thinkingTokens: 16000, maxOutputTokens: 16000, tiers: { lookup: "small", edit: "mid", rename: "small", test: "mid", debug: "large", review: "large" } }
-};
-var claudeCodeSettings = (p) => ({
+var PROFILES, claudeCodeSettings = (p) => ({
   effortLevel: p.effort,
   maxEffortLevel: p.effort,
   env: { MAX_THINKING_TOKENS: String(p.thinkingTokens), CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(p.maxOutputTokens) }
+}), apiParams = (p) => ({ max_tokens: p.maxOutputTokens, ...p.thinkingTokens >= 1024 ? { thinking: { type: "enabled", budget_tokens: p.thinkingTokens } } : {} });
+var init_table = __esm(() => {
+  PROFILES = {
+    low: { effort: "low", thinkingTokens: 0, maxOutputTokens: 4000, tiers: { lookup: "small", edit: "small", rename: "small", test: "small", debug: "small", review: "small" } },
+    mid: { effort: "medium", thinkingTokens: 4000, maxOutputTokens: 8000, tiers: { lookup: "small", edit: "small", rename: "small", test: "small", debug: "mid", review: "mid" } },
+    high: { effort: "high", thinkingTokens: 16000, maxOutputTokens: 16000, tiers: { lookup: "small", edit: "mid", rename: "small", test: "mid", debug: "large", review: "large" } }
+  };
 });
-var apiParams = (p) => ({ max_tokens: p.maxOutputTokens, ...p.thinkingTokens >= 1024 ? { thinking: { type: "enabled", budget_tokens: p.thinkingTokens } } : {} });
 
 // src/profile/apply.ts
-init_fsutil();
 function profileText(name) {
   const p = PROFILES[name];
   if (!p)
@@ -6497,9 +6526,11 @@ function writeProfile(root, name, scope = "local") {
 `);
   return `profile ${name}: wrote effortLevel, maxEffortLevel, ${Object.keys(c.env).join(", ")} to ${file2}`;
 }
-
-// src/cli/guard-commands.ts
-init_log();
+var init_apply = __esm(() => {
+  init_table();
+  init_install();
+  init_fsutil();
+});
 
 // src/stats/report.ts
 function group(calls, key) {
@@ -6516,8 +6547,6 @@ function group(calls, key) {
   }
   return [...m.values()].sort((a, b) => b.outTok - a.outTok);
 }
-var byTool = (calls) => group(calls, (c) => c.tool);
-var byLane = (calls) => group(calls, (c) => c.lane);
 function formatStats(calls) {
   if (!calls.length)
     return "no calls logged yet (MCP calls and CLI edit/replace/rename/batch are recorded)";
@@ -6526,10 +6555,17 @@ function formatStats(calls) {
   return ["tool           (tokens are estimates of what tome received / delivered)", ...byTool(calls).map(line), ...lanes.length ? ["", "lane", ...lanes.map(line)] : []].join(`
 `);
 }
+var byTool = (calls) => group(calls, (c) => c.tool), byLane = (calls) => group(calls, (c) => c.lane);
 
 // src/cli/guard-commands.ts
-init_history();
-var scopeOf = (a) => a.has("--user") ? "user" : a.has("--shared") ? "shared" : "local";
+var exports_guard_commands = {};
+__export(exports_guard_commands, {
+  cmdStats: () => cmdStats,
+  cmdProfile: () => cmdProfile,
+  cmdHooks: () => cmdHooks,
+  cmdHook: () => cmdHook
+});
+import { readFileSync as readFileSync23, rmSync as rmSync3 } from "fs";
 function cmdHook(_root, a) {
   const run2 = { pretool: runPretool, posttool: runPosttool, session: runSession }[a.positional[0] ?? ""];
   if (!run2) {
@@ -6580,68 +6616,18 @@ function cmdStats(root, a) {
   const calls = readCalls(root);
   console.log(a.has("--json") ? JSON.stringify({ tools: byTool(calls), lanes: byLane(calls) }, null, 2) : formatStats(calls));
 }
-
-// src/cli/help.ts
-var TOPICS = {
-  explore: [
-    'tome focus "<task>" --budget 800   ranked files and signatures (--receipt shows why)',
-    'tome cascade "<goal>" --budget 1200   survey \u2192 select \u2192 isolate in one budget',
-    "tome cascade --plan plan.json   custom phases (id, goal, budget, query, paths, expose, silent, bodies; fullSkeleton)",
-    "tome diff [branch]   changed symbols, importers, tests to run",
-    "tome position   ultra-compact cursor; tome update [--force] refresh the index after outside changes"
-  ].join(`
-`),
-  edit: [
-    "tome edit <ref> [--expect h:x] [--verify]   replace one symbol body (stdin); --verify runs typecheck and rolls back if the edit breaks it",
-    "tome insert <ref> < body   add a new symbol after <ref>;  tome delete <ref> [--force]   refused while the symbol is still used",
-    "tome replace <path> --old X --new Y   X must occur once",
-    "tome refs <name>   uses (code only; --all adds strings/comments);  tome rename <from> <to> [--apply] [--all]",
-    "tome batch   JSON ops on stdin: [{op:edit|insert|delete|replace|rename,\u2026}], all-or-nothing"
-  ].join(`
-`),
-  check: "tome check [test|typecheck|check|lint|build] [--budget N]   package.json script, Makefile target, or cargo/go/pytest; PASS or a short FAIL digest with the symbols involved",
-  hooks: `tome hooks install|uninstall|print [--shared|--user]   block whole-file Write/Read of big files, nudge failure loops, state learned repo facts at session start (Claude Code; default: .claude/settings.local.json)
-TOME_HOOKS=off, TOME_GUARD=off, TOME_HOOK_WRITE_TOKENS (600), TOME_HOOK_READ_TOKENS (3000)`,
-  prune: "tome prune [report|apply|restore] [--min N] [--catalog A,B] [--shared|--user]   tools unused in the last N sessions (default 6) that cost a definition every session; apply denies them in settings, restore undoes exactly that. Core tools are never proposed. Needs `tome hooks install` to count usage.",
-  profile: `tome profile low|mid|high [--write] [--shared|--user]   effort level, effort cap, output cap; prints the model tier per lane
-tome stats [--json] [--reset] [--goals]   tokens tome delivered (estimates); --goals exports real task goals`
-};
-function helpText(topic) {
-  if (topic && TOPICS[topic])
-    return TOPICS[topic];
-  return `topics: ${Object.keys(TOPICS).join(" | ")}   (tome help <topic>)`;
-}
-
-// src/cli/agents-command.ts
-function cmdAgents(root, a) {
-  const only = a.value("--only");
-  const results = writeGuides(root, {
-    agents: only !== "llms",
-    llms: only !== "agents",
-    check: a.has("--check"),
-    print: a.has("--print")
-  });
-  for (const r of results) {
-    if (r.text !== undefined)
-      console.log(`--- ${r.file} (${r.action}) ---
-${r.text}`);
-    else
-      console.log(`${r.file}: ${a.has("--check") && r.action !== "unchanged" ? "out of date (" + r.action + ")" : r.action}`);
-    if (r.warning)
-      console.error(`warning: ${r.file}: ${r.warning}`);
-  }
-  if (a.has("--check") && results.some((r) => r.action !== "unchanged" && r.action !== "skipped"))
-    process.exit(1);
-}
-
-// src/cli/prune-command.ts
-init_paths();
-init_fsutil();
-import { join as join23 } from "path";
-import { readFileSync as readFileSync24 } from "fs";
+var scopeOf = (a) => a.has("--user") ? "user" : a.has("--shared") ? "shared" : "local";
+var init_guard_commands = __esm(() => {
+  init_pretool();
+  init_hook();
+  init_install();
+  init_apply();
+  init_table();
+  init_log();
+  init_history();
+});
 
 // src/guard/prune.ts
-var denyOf = (s4) => Array.isArray(s4?.permissions?.deny) ? s4.permissions.deny.filter((x) => typeof x === "string") : [];
 function applyDeny(settings, tools) {
   const have = new Set(denyOf(settings));
   const added = tools.filter((t) => !have.has(t));
@@ -6661,11 +6647,15 @@ function restoreDeny(settings, tools) {
     delete out.permissions;
   return out;
 }
+var denyOf = (s4) => Array.isArray(s4?.permissions?.deny) ? s4.permissions.deny.filter((x) => typeof x === "string") : [];
 
 // src/cli/prune-command.ts
-var scopeOf2 = (a) => a.has("--user") ? "user" : a.has("--shared") ? "shared" : "local";
-var record = (root) => join23(getTomeDir(root), "guard", "pruned.json");
-var say = (m) => console.log(m);
+var exports_prune_command = {};
+__export(exports_prune_command, {
+  cmdPrune: () => cmdPrune
+});
+import { join as join23 } from "path";
+import { readFileSync as readFileSync24 } from "fs";
 function cmdPrune(root, a) {
   const sub = a.positional[0] ?? "report";
   const file2 = settingsPath(root, scopeOf2(a));
@@ -6710,6 +6700,81 @@ function cmdPrune(root, a) {
     process.exit(1);
   }
 }
+var scopeOf2 = (a) => a.has("--user") ? "user" : a.has("--shared") ? "shared" : "local", record = (root) => join23(getTomeDir(root), "guard", "pruned.json"), say = (m) => console.log(m);
+var init_prune_command = __esm(() => {
+  init_paths();
+  init_fsutil();
+  init_install();
+  init_hook();
+  init_usage();
+});
+
+// src/cli/args.ts
+var VALUE_FLAGS = ["--budget", "--only", "--expect", "--old", "--new", "--write-to", "--min", "--catalog", "--plan"];
+function parseArgs(argv, valueFlags = VALUE_FLAGS) {
+  const [cmd = "status", ...rest] = argv;
+  const positional = [];
+  const flags = new Set;
+  const values = new Map;
+  for (let i = 0;i < rest.length; i++) {
+    const a = rest[i];
+    if (!a.startsWith("-")) {
+      positional.push(a);
+      continue;
+    }
+    const eq = a.indexOf("=");
+    const name = eq < 0 ? a : a.slice(0, eq);
+    if (!valueFlags.includes(name)) {
+      flags.add(name);
+      continue;
+    }
+    if (eq >= 0)
+      values.set(name, a.slice(eq + 1));
+    else if (i + 1 < rest.length)
+      values.set(name, rest[++i]);
+  }
+  return {
+    cmd,
+    positional,
+    has: (f) => flags.has(f) || values.has(f),
+    value: (f) => values.get(f),
+    num: (f, fallback) => {
+      const n = parseInt(values.get(f) ?? "", 10);
+      return Number.isFinite(n) && n > 0 ? n : fallback;
+    }
+  };
+}
+
+// src/cli/help.ts
+var TOPICS = {
+  explore: [
+    'tome focus "<task>" --budget 800   ranked files and signatures (--receipt shows why)',
+    'tome cascade "<goal>" --budget 1200   survey \u2192 select \u2192 isolate in one budget',
+    "tome cascade --plan plan.json   custom phases (id, goal, budget, query, paths, expose, silent, bodies; fullSkeleton)",
+    "tome diff [branch]   changed symbols, importers, tests to run",
+    "tome position   ultra-compact cursor; tome update [--force] refresh the index after outside changes"
+  ].join(`
+`),
+  edit: [
+    "tome edit <ref> [--expect h:x] [--verify]   replace one symbol body (stdin); --verify runs typecheck and rolls back if the edit breaks it",
+    "tome insert <ref> < body   add a new symbol after <ref>;  tome delete <ref> [--force]   refused while the symbol is still used",
+    "tome replace <path> --old X --new Y   X must occur once",
+    "tome refs <name>   uses (code only; --all adds strings/comments);  tome rename <from> <to> [--apply] [--all]",
+    "tome batch   JSON ops on stdin: [{op:edit|insert|delete|replace|rename,\u2026}], all-or-nothing"
+  ].join(`
+`),
+  check: "tome check [test|typecheck|check|lint|build] [--budget N]   package.json script, Makefile target, or cargo/go/pytest; PASS or a short FAIL digest with the symbols involved",
+  hooks: `tome hooks install|uninstall|print [--shared|--user]   block whole-file Write/Read of big files, nudge failure loops, state learned repo facts at session start (Claude Code; default: .claude/settings.local.json)
+TOME_HOOKS=off, TOME_GUARD=off, TOME_HOOK_WRITE_TOKENS (600), TOME_HOOK_READ_TOKENS (3000)`,
+  prune: "tome prune [report|apply|restore] [--min N] [--catalog A,B] [--shared|--user]   tools unused in the last N sessions (default 6) that cost a definition every session; apply denies them in settings, restore undoes exactly that. Core tools are never proposed. Needs `tome hooks install` to count usage.",
+  profile: `tome profile low|mid|high [--write] [--shared|--user]   effort level, effort cap, output cap; prints the model tier per lane
+tome stats [--json] [--reset] [--goals]   tokens tome delivered (estimates); --goals exports real task goals`
+};
+function helpText(topic) {
+  if (topic && TOPICS[topic])
+    return TOPICS[topic];
+  return `topics: ${Object.keys(TOPICS).join(" | ")}   (tome help <topic>)`;
+}
 
 // src/cli/main.ts
 var HELP = `tome ${VERSION} \u2014 minimal LLM codebase position
@@ -6729,34 +6794,34 @@ Commands: status | init | update | position
 Flags: --force (init, update)  --human (init, update, watch)  --agents (init)
   agents [--check] [--print] [--only agents|llms]   create/refresh AGENTS.md + llms.txt (only the managed block changes)`;
 var HANDLERS = {
-  status: cmdStatus,
-  detect: cmdStatus,
-  init: cmdInit,
-  update: cmdUpdate,
-  position: cmdPosition,
-  focus: cmdFocus,
-  ctx: cmdFocus,
-  cascade: cmdCascade,
-  agents: cmdAgents,
-  diff: cmdDiff,
-  slice: cmdSlice,
-  task: cmdTask,
-  edit: cmdEdit,
-  replace: cmdReplace,
-  insert: cmdInsert,
-  delete: cmdDelete,
-  help: (_r, a) => console.log(helpText(a.positional[0])),
-  refs: cmdRefs,
-  rename: cmdRename,
-  check: cmdCheck,
-  batch: cmdBatch,
-  hook: cmdHook,
-  hooks: cmdHooks,
-  profile: cmdProfile,
-  prune: cmdPrune,
-  stats: cmdStats,
-  watch: cmdWatch,
-  mcp: cmdMcp
+  status: async () => (await Promise.resolve().then(() => (init_commands(), exports_commands))).cmdStatus,
+  detect: async () => (await Promise.resolve().then(() => (init_commands(), exports_commands))).cmdStatus,
+  init: async () => (await Promise.resolve().then(() => (init_commands(), exports_commands))).cmdInit,
+  update: async () => (await Promise.resolve().then(() => (init_commands(), exports_commands))).cmdUpdate,
+  position: async () => (await Promise.resolve().then(() => (init_commands(), exports_commands))).cmdPosition,
+  focus: async () => (await Promise.resolve().then(() => (init_context_commands(), exports_context_commands))).cmdFocus,
+  ctx: async () => (await Promise.resolve().then(() => (init_context_commands(), exports_context_commands))).cmdFocus,
+  cascade: async () => (await Promise.resolve().then(() => (init_context_commands(), exports_context_commands))).cmdCascade,
+  agents: async () => (await Promise.resolve().then(() => (init_agents_command(), exports_agents_command))).cmdAgents,
+  diff: async () => (await Promise.resolve().then(() => (init_context_commands(), exports_context_commands))).cmdDiff,
+  slice: async () => (await Promise.resolve().then(() => (init_context_commands(), exports_context_commands))).cmdSlice,
+  task: async () => (await Promise.resolve().then(() => (init_lane_commands(), exports_lane_commands))).cmdTask,
+  edit: async () => (await Promise.resolve().then(() => (init_lane_commands(), exports_lane_commands))).cmdEdit,
+  replace: async () => (await Promise.resolve().then(() => (init_lane_commands(), exports_lane_commands))).cmdReplace,
+  insert: async () => (await Promise.resolve().then(() => (init_lane_commands(), exports_lane_commands))).cmdInsert,
+  delete: async () => (await Promise.resolve().then(() => (init_lane_commands(), exports_lane_commands))).cmdDelete,
+  help: async () => (_r, a) => console.log(helpText(a.positional[0])),
+  refs: async () => (await Promise.resolve().then(() => (init_ops_commands(), exports_ops_commands))).cmdRefs,
+  rename: async () => (await Promise.resolve().then(() => (init_ops_commands(), exports_ops_commands))).cmdRename,
+  check: async () => (await Promise.resolve().then(() => (init_ops_commands(), exports_ops_commands))).cmdCheck,
+  batch: async () => (await Promise.resolve().then(() => (init_ops_commands(), exports_ops_commands))).cmdBatch,
+  hook: async () => (await Promise.resolve().then(() => (init_guard_commands(), exports_guard_commands))).cmdHook,
+  hooks: async () => (await Promise.resolve().then(() => (init_guard_commands(), exports_guard_commands))).cmdHooks,
+  profile: async () => (await Promise.resolve().then(() => (init_guard_commands(), exports_guard_commands))).cmdProfile,
+  prune: async () => (await Promise.resolve().then(() => (init_prune_command(), exports_prune_command))).cmdPrune,
+  stats: async () => (await Promise.resolve().then(() => (init_guard_commands(), exports_guard_commands))).cmdStats,
+  watch: async () => (await Promise.resolve().then(() => (init_commands(), exports_commands))).cmdWatch,
+  mcp: async () => (await Promise.resolve().then(() => (init_commands(), exports_commands))).cmdMcp
 };
 async function main() {
   const args = parseArgs(process.argv.slice(2));
@@ -6764,11 +6829,12 @@ async function main() {
     return console.log(HELP);
   if (["version", "--version", "-v"].includes(args.cmd))
     return console.log(VERSION);
-  const run2 = HANDLERS[args.cmd];
-  if (!run2) {
+  const load2 = HANDLERS[args.cmd];
+  if (!load2) {
     console.error(`Unknown: ${args.cmd}. Run tome help`);
     process.exit(1);
   }
+  const run2 = await load2();
   await run2(process.cwd(), args);
 }
 main().catch((e) => {

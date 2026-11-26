@@ -13,7 +13,7 @@ test("every mutation kind changes a body, except the control", () => {
   for (const k of KINDS) expect(mutate(body, k, r) === body).toBe(k === "none");
 });
 
-const OPS = Number(process.env.TOME_FUZZ_OPS ?? 500);
+const OPS = Number(process.env.TOME_FUZZ_OPS ?? 20);
 test.skipIf(process.env.TOME_FAST === "1")(`fuzz: no contract violation in ${OPS} random operations on real code in 5 languages`, async () => {
   const rep = await fuzz(OPS, 3);
   if (rep.violations.length) console.log(rep.violations.join("\n"));

@@ -3,14 +3,7 @@
 
 import { parseArgs } from "./args.ts";
 import type { Args } from "./args.ts";
-import { cmdStatus, cmdInit, cmdUpdate, cmdPosition, cmdWatch, cmdMcp } from "./commands.ts";
-import { cmdFocus, cmdCascade, cmdSlice, cmdDiff } from "./context-commands.ts";
-import { cmdTask, cmdEdit, cmdReplace, cmdInsert, cmdDelete } from "./lane-commands.ts";
-import { cmdRefs, cmdRename, cmdCheck, cmdBatch } from "./ops-commands.ts";
-import { cmdHook, cmdHooks, cmdProfile, cmdStats } from "./guard-commands.ts";
 import { helpText } from "./help.ts";
-import { cmdAgents } from "./agents-command.ts";
-import { cmdPrune } from "./prune-command.ts";
 import { VERSION } from "../version.ts";
 
 const HELP = `tome ${VERSION} — minimal LLM codebase position
@@ -32,35 +25,37 @@ Flags: --force (init, update)  --human (init, update, watch)  --agents (init)
 
 type Handler = (root: string, args: Args) => unknown;
 
-const HANDLERS: Record<string, Handler> = {
-  status: cmdStatus,
-  detect: cmdStatus,
-  init: cmdInit,
-  update: cmdUpdate,
-  position: cmdPosition,
-  focus: cmdFocus,
-  ctx: cmdFocus,
-  cascade: cmdCascade,
-  agents: cmdAgents,
-  diff: cmdDiff,
-  slice: cmdSlice,
-  task: cmdTask,
-  edit: cmdEdit,
-  replace: cmdReplace,
-  insert: cmdInsert,
-  delete: cmdDelete,
-  help: (_r: string, a: Args) => console.log(helpText(a.positional[0])),
-  refs: cmdRefs,
-  rename: cmdRename,
-  check: cmdCheck,
-  batch: cmdBatch,
-  hook: cmdHook,
-  hooks: cmdHooks,
-  profile: cmdProfile,
-  prune: cmdPrune,
-  stats: cmdStats,
-  watch: cmdWatch,
-  mcp: cmdMcp,
+type Loader = () => Promise<Handler>;
+
+const HANDLERS: Record<string, Loader> = {
+  status: async () => (await import("./commands.ts")).cmdStatus,
+  detect: async () => (await import("./commands.ts")).cmdStatus,
+  init: async () => (await import("./commands.ts")).cmdInit,
+  update: async () => (await import("./commands.ts")).cmdUpdate,
+  position: async () => (await import("./commands.ts")).cmdPosition,
+  focus: async () => (await import("./context-commands.ts")).cmdFocus,
+  ctx: async () => (await import("./context-commands.ts")).cmdFocus,
+  cascade: async () => (await import("./context-commands.ts")).cmdCascade,
+  agents: async () => (await import("./agents-command.ts")).cmdAgents,
+  diff: async () => (await import("./context-commands.ts")).cmdDiff,
+  slice: async () => (await import("./context-commands.ts")).cmdSlice,
+  task: async () => (await import("./lane-commands.ts")).cmdTask,
+  edit: async () => (await import("./lane-commands.ts")).cmdEdit,
+  replace: async () => (await import("./lane-commands.ts")).cmdReplace,
+  insert: async () => (await import("./lane-commands.ts")).cmdInsert,
+  delete: async () => (await import("./lane-commands.ts")).cmdDelete,
+  help: async () => (_r: string, a: Args) => console.log(helpText(a.positional[0])),
+  refs: async () => (await import("./ops-commands.ts")).cmdRefs,
+  rename: async () => (await import("./ops-commands.ts")).cmdRename,
+  check: async () => (await import("./ops-commands.ts")).cmdCheck,
+  batch: async () => (await import("./ops-commands.ts")).cmdBatch,
+  hook: async () => (await import("./guard-commands.ts")).cmdHook,
+  hooks: async () => (await import("./guard-commands.ts")).cmdHooks,
+  profile: async () => (await import("./guard-commands.ts")).cmdProfile,
+  prune: async () => (await import("./prune-command.ts")).cmdPrune,
+  stats: async () => (await import("./guard-commands.ts")).cmdStats,
+  watch: async () => (await import("./commands.ts")).cmdWatch,
+  mcp: async () => (await import("./commands.ts")).cmdMcp,
 };
 
 async function main() {
@@ -68,11 +63,12 @@ async function main() {
   if (["help", "--help", "-h"].includes(args.cmd)) return console.log(HELP);
   if (["version", "--version", "-v"].includes(args.cmd)) return console.log(VERSION);
 
-  const run = HANDLERS[args.cmd];
-  if (!run) {
+  const load = HANDLERS[args.cmd];
+  if (!load) {
     console.error(`Unknown: ${args.cmd}. Run tome help`);
     process.exit(1);
   }
+  const run = await load();
   await run(process.cwd(), args);
 }
 
